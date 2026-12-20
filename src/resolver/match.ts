@@ -47,13 +47,21 @@ export function detectVariants(normalized: string): Set<string> {
   return found;
 }
 
+function variantsBesides(raw: string, songName: string): Set<string> {
+  let text = ` ${normalizeText(raw)} `;
+  while (songName !== "" && text.includes(` ${songName} `)) {
+    text = text.replace(` ${songName} `, " ");
+  }
+  return detectVariants(text.trim());
+}
+
 function compact(text: string): string {
   return text.replace(/\s+/g, "");
 }
 
 function artistMatch(track: SpotifyTrack, candidate: Candidate): { matched: boolean; official: boolean } {
   const candidateArtists = candidate.artists.map(normalizeArtist);
-  const channel = normalizeText(candidate.channel.replace(/vevo$/i, "").replace(/\s-\stopic$/i, ""));
+  const channel = normalizeArtist(candidate.channel.replace(/vevo$/i, "").replace(/\s-\stopic$/i, ""));
   const haystack = [...candidateArtists, channel, normalizeText(candidate.title)].join(" ");
   let matched = false;
   let official = false;
@@ -78,10 +86,9 @@ function candidateTitleSimilarity(track: SpotifyTrack, candidate: Candidate): nu
     options.push(coreTitle(candidate.track, true));
   }
   let fromTitle = ` ${coreTitle(candidate.title, false)} `;
-  for (const artist of [...track.artists, ...candidate.artists]) {
-    const name = normalizeText(artist);
+  for (const name of new Set([...track.artists, ...candidate.artists].map(normalizeText))) {
     if (name !== "") {
-      fromTitle = fromTitle.split(` ${name} `).join(" ");
+      fromTitle = fromTitle.replace(` ${name} `, " ");
     }
   }
   options.push(fromTitle.trim());
@@ -106,9 +113,11 @@ export function evaluateCandidate(
     score += 25 * (1 - Math.abs(durationDiffSec) / options.durationToleranceSec);
   }
 
-  const expectedVariants = detectVariants(normalizeText(`${track.title} ${track.album ?? ""}`));
-  const candidateVariants = detectVariants(
-    normalizeText(`${candidate.title} ${candidate.track ?? ""} ${candidate.album ?? ""}`),
+  const songName = coreTitle(track.title, true);
+  const expectedVariants = variantsBesides(`${track.title} ${track.album ?? ""}`, songName);
+  const candidateVariants = variantsBesides(
+    `${candidate.title} ${candidate.track ?? ""} ${candidate.album ?? ""}`,
+    songName,
   );
   for (const variant of candidateVariants) {
     if (!expectedVariants.has(variant)) {
