@@ -4,7 +4,7 @@ import { isPrivateNetworkHost } from "../src/web/http.js";
 import { AttemptLimiter } from "../src/web/limiter.js";
 import { hashPassword, verifyPassword } from "../src/web/password.js";
 import { logLines } from "./helpers.js";
-import { Fakes, HOST, LAN_HOST, PORT, withServer, type Harness } from "./webHelpers.js";
+import { Fakes, HOST, LAN_HOST, makeStatus, PORT, withServer, type Harness } from "./webHelpers.js";
 
 const PASSWORD = "correct horse";
 const LAN = { applied: { musicDir: undefined, port: PORT, lan: true } };
@@ -37,10 +37,6 @@ test("in the home network nothing works without a password", async () => {
         ["GET", "/api/events"],
         ["PUT", "/api/config"],
         ["POST", "/api/playlists/inspect"],
-        ["GET", "/api/account/playlists"],
-        ["POST", "/api/account/login"],
-        ["POST", "/api/account/callback"],
-        ["DELETE", "/api/account"],
         ["POST", "/api/sync"],
         ["GET", "/api/unknown"],
       ] as const;
@@ -49,9 +45,39 @@ test("in the home network nothing works without a password", async () => {
         assert.deepEqual([reply.status, reply.json["error"]], [401, "sign-in"], path);
       }
       assert.equal(web.fakes.syncs, 0);
-      assert.equal((await web.call("GET", "/")).status, 200);
-      const callback = await web.call("GET", "/callback?code=c&state=s");
-      assert.equal(callback.headers.location, "/#/account");
+    },
+    { ...LAN, fakes: withPassword() },
+  );
+});
+
+test("in the home network only the sign-in page and its assets open without a session", async () => {
+  await withServer(
+    async (web) => {
+      for (const path of ["/", "/ajustes", "/acceso/../ajustes", "/ACCESO", "/favicon.svg", "/covers/"]) {
+        const reply = await web.call("GET", path);
+        assert.deepEqual([reply.status, reply.headers.location, reply.text], [303, "/acceso", ""], path);
+      }
+      for (const path of ["/partials/list", `/covers/37i9dQZF1DXcBWIGoYBM5M.jpg`]) {
+        const reply = await web.call("GET", path);
+        assert.deepEqual([reply.status, reply.json["error"]], [401, "sign-in"], path);
+      }
+      assert.equal((await web.call("GET", "/_astro/app.B1x2.js")).status, 200);
+      assert.equal((await web.call("GET", "/_astro/../ajustes")).status, 404);
+      assert.equal((await web.call("GET", "/acceso?next=1")).status, 200);
+      assert.equal((await web.call("GET", "/acceso/")).status, 200);
+      assert.deepEqual(
+        web.fakes.rendered.map(({ path, panel }) => [path, panel]),
+        [
+          ["/acceso?next=1", { auth: { required: true, passwordSet: true, signedIn: false }, lan: true, state: undefined }],
+          ["/acceso/", { auth: { required: true, passwordSet: true, signedIn: false }, lan: true, state: undefined }],
+        ],
+      );
+      const cookie = await signIn(web);
+      assert.equal((await web.call("GET", "/ajustes", { cookie })).status, 200);
+      assert.equal((await web.call("GET", "/partials/list", { cookie })).status, 200);
+      const panel = web.fakes.rendered.at(-1)?.panel;
+      assert.equal(panel?.auth.signedIn, true);
+      assert.deepEqual(JSON.parse(JSON.stringify(panel?.state)), (await web.call("GET", "/api/state", { cookie })).json);
     },
     { ...LAN, fakes: withPassword() },
   );
@@ -86,7 +112,6 @@ test("without knowing what is published, a reachable server asks for the passwor
       const reply = await web.call("GET", "/api/state", { host: `127.0.0.1:${web.server.port}` });
       assert.equal(reply.json["applied"], undefined);
       assert.deepEqual(reply.json["needsStart"], ["musicDir", "web.port", "web.lan"]);
-      assert.equal(reply.json["redirectUri"], `http://127.0.0.1:${web.server.port}/callback`);
     },
     { unapplied: true },
   );
@@ -191,8 +216,8 @@ test("signing out ends the session and its event stream, and only those", async 
       await reader.ended;
       assert.equal((await web.call("POST", "/api/sync", { cookie: mine })).status, 401);
       assert.equal((await web.call("POST", "/api/sync", { cookie: other })).status, 202);
-      web.fakes.accountListeners.forEach((listener) => listener());
-      await otherReader.until((events) => events.filter((event) => event.type === "account").length === 2);
+      web.fakes.setStatus(makeStatus({ lastFullCheckAt: 7 }));
+      await otherReader.until((events) => events.some((event) => event.type === "status" && event.status.lastFullCheckAt === 7));
     },
     { ...LAN, fakes: withPassword() },
   );

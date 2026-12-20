@@ -255,5 +255,8 @@ test("blank path variables fall back to the container defaults", () => {
     configFile: "/config/config.json",
     musicDir: "/music",
     tempDir: "/tmp/playlist2mp3",
+    webDir: "web/dist",
+    webHost: "127.0.0.1",
+    webPort: 8006,
   });
 });

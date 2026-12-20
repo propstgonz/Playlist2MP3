@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { AccountRequiredError, WebApiAccount } from "../src/account/account.js";
-import { SecretsStore } from "../src/account/secrets.js";
 import { ConfigStore } from "../src/config/store.js";
 import { NotPublicError } from "../src/playlist/embedPage.js";
 import { rootLogger } from "../src/utils/logger.js";
 import { startWebServer } from "../src/web/server.js";
-import { parseApplied, webDeps } from "../src/web/wiring.js";
+import { WebSecrets } from "../src/web/secrets.js";
+import { loadPages, parseApplied, webDeps } from "../src/web/wiring.js";
 import { logLines, withTempDir } from "./helpers.js";
 import { Fakes, Harness, HOST, LAN_HOST, PLAYLIST_ID } from "./webHelpers.js";
 
@@ -18,18 +17,18 @@ async function withRealStores(
 ): Promise<void> {
   await withTempDir(async (dir) => {
     await mkdir(join(dir, "web"));
-    const secrets = new SecretsStore(join(dir, "secrets.json"));
     const fakes = new Fakes();
     const applied = { musicDir: "C:/Music", port: 8006, lan };
     let failure = new Error("unset");
     const deps = webDeps({
       applied,
       staticDir: join(dir, "web"),
+      musicDir: join(dir, "music"),
+      pages: fakes.deps(dir, applied).pages,
       log: rootLogger.child("web"),
       store: new ConfigStore(join(dir, "config.json")),
-      secrets,
+      passwords: new WebSecrets(join(dir, "secrets.json"), rootLogger.child("web")),
       service: fakes.deps(dir, applied).service,
-      account: await WebApiAccount.open({ secrets }),
       source: { inspect: () => Promise.reject(failure) },
     });
     const server = await startWebServer(deps, { host: "127.0.0.1", port: 0 });
@@ -72,17 +71,33 @@ test("the first save creates config.json, and a hand edit afterwards is never ov
 
 test("the password survives in the secrets file only as a hash", async () => {
   await withRealStores(true, async (web, dir) => {
+    const old = { spotify: { refreshToken: "old-refresh-token" }, web: { passwordHash: "scrypt$1" } };
+    assert.deepEqual(await new WebSecrets(join(dir, "secrets.json"), rootLogger).read(), undefined);
+    await writeFile(join(dir, "secrets.json"), JSON.stringify(old));
+    assert.deepEqual(await new WebSecrets(join(dir, "secrets.json"), rootLogger).read(), { passwordHash: "scrypt$1" });
     const code = /one-time code: (\S+)/.exec(logLines.findLast((line) => line.includes("one-time code")) ?? "")?.[1];
     const password = "correct horse battery";
     assert.equal((await web.call("POST", "/api/auth/setup", { body: { code, password } })).status, 204);
     const stored = await readFile(join(dir, "secrets.json"), "utf8");
     assert.equal(stored.includes(password), false);
+    assert.deepEqual(Object.keys(JSON.parse(stored) as object), ["web"]);
+    if (process.platform !== "win32") {
+      assert.equal((await stat(join(dir, "secrets.json"))).mode & 0o777, 0o600);
+    }
+    const hash = (JSON.parse(stored) as { web: { passwordHash: string } }).web.passwordHash;
     assert.equal((await web.call("POST", "/api/auth/login", { body: { password } })).status, 204);
-    assert.equal((await web.call("GET", "/api/state")).text.includes("passwordHash"), false);
+    const cookie = (await web.call("POST", "/api/auth/login", { body: { password } })).cookies;
+    const state = await web.call("GET", "/api/state", { cookie });
+    assert.equal(state.status, 200);
+    assert.equal(state.text.includes("passwordHash") || state.text.includes(hash), false);
+    assert.equal(logLines.some((line) => line.includes(hash) || line.includes(password)), false);
+    const page = web.fakes.rendered.length;
+    assert.equal((await web.call("GET", "/", { cookie })).status, 200);
+    assert.equal(JSON.stringify(web.fakes.rendered.slice(page)).includes(hash), false);
   });
 });
 
-test("a private playlist asks for the account and any other failure blames Spotify", async () => {
+test("a private playlist asks to make it public and any other failure blames Spotify", async () => {
   await withRealStores(false, async (web, _dir, fail) => {
     const inspect = async (): Promise<unknown[]> => {
       const body = { url: `https://open.spotify.com/playlist/${PLAYLIST_ID}` };
@@ -90,10 +105,22 @@ test("a private playlist asks for the account and any other failure blames Spoti
       return [status, json["error"]];
     };
     fail(new NotPublicError("private"));
-    assert.deepEqual(await inspect(), [409, "account-needed"]);
-    fail(new AccountRequiredError("private"));
-    assert.deepEqual(await inspect(), [409, "account-needed"]);
+    assert.deepEqual(await inspect(), [404, "not-accessible"]);
     fail(new Error("timeout"));
     assert.deepEqual(await inspect(), [502, "spotify-unavailable"]);
+  });
+});
+
+test("the page renderer is loaded from the build, and a missing build is explained", async () => {
+  await withTempDir(async (dir) => {
+    const entry = join(dir, "server", "entry.mjs");
+    assert.equal(await loadPages(entry, rootLogger.child("web")), undefined);
+    assert.ok(logLines.some((line) => line.includes("ERROR") && line.includes("npm run build:web")));
+    await mkdir(join(dir, "server"));
+    await writeFile(entry, "export const other = 1;");
+    assert.equal(await loadPages(entry, rootLogger.child("web")), undefined);
+    const built = join(dir, "server", "built.mjs");
+    await writeFile(built, "export function handler(req, res) { res.end('page'); }");
+    assert.equal(typeof (await loadPages(built, rootLogger.child("web"))), "function");
   });
 });

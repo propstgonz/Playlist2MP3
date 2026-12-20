@@ -1,5 +1,4 @@
 import type { ServerResponse } from "node:http";
-import type { SpotifyAccount } from "../account/types.js";
 import type { ServiceControl } from "../status/control.js";
 import type { ServerEvent } from "./api.js";
 import { HttpError } from "./http.js";
@@ -20,7 +19,7 @@ interface Client {
 
 export class EventStream {
   private readonly clients = new Set<Client>();
-  private readonly unsubscribe: readonly (() => void)[];
+  private readonly unsubscribe: () => void;
   private readonly heartbeat: NodeJS.Timeout;
   private statusTimer: NodeJS.Timeout | undefined;
   private statusChanged = false;
@@ -28,13 +27,9 @@ export class EventStream {
 
   constructor(
     private readonly service: ServiceControl,
-    private readonly account: SpotifyAccount,
     private readonly isActive: (session: string | undefined) => boolean,
   ) {
-    this.unsubscribe = [
-      service.onStatus(() => this.queueStatus()),
-      account.onChange(() => this.publish("account")),
-    ];
+    this.unsubscribe = service.onStatus(() => this.queueStatus());
     this.heartbeat = setInterval(() => this.beat(), HEARTBEAT_MS);
     this.heartbeat.unref();
   }
@@ -55,7 +50,7 @@ export class EventStream {
       }
     });
     response.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", Connection: "close" });
-    client.blocked = !response.write(this.frame("status") + this.frame("account"));
+    client.blocked = !response.write(this.frame("status"));
   }
 
   configSaved(etag: string): void {
@@ -74,9 +69,7 @@ export class EventStream {
   close(): void {
     clearInterval(this.heartbeat);
     clearTimeout(this.statusTimer);
-    for (const stop of this.unsubscribe) {
-      stop();
-    }
+    this.unsubscribe();
     for (const client of this.clients) {
       this.drop(client);
     }
@@ -148,8 +141,6 @@ export class EventStream {
     switch (type) {
       case "status":
         return { type, status: this.service.status() };
-      case "account":
-        return { type, account: this.account.state() };
       case "config":
         return { type, etag: this.etag };
     }

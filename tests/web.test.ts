@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { mkdir, writeFile } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import { connect } from "node:net";
+import { join } from "node:path";
 import { mock, test } from "node:test";
-import { LoginError } from "../src/account/account.js";
 import { ConfigError } from "../src/config/schema.js";
 import { PlaylistNotAccessibleError } from "../src/web/deps.js";
 import { EventStream } from "../src/web/events.js";
 import { startWebServer } from "../src/web/server.js";
 import { logLines } from "./helpers.js";
-import { CLIENT_ID, Fakes, HOST, makeStatus, PLAYLIST_ID, withServer } from "./webHelpers.js";
+import { Fakes, HOST, makeStatus, PLAYLIST_ID, withServer } from "./webHelpers.js";
 
 const PLAYLIST_URL = `https://open.spotify.com/playlist/${PLAYLIST_ID}`;
 
@@ -33,13 +34,13 @@ test("only the local address is accepted as host", async () => {
       "[::1]:8006",
     ];
     for (const host of foreign) {
-      for (const path of ["/", "/api/state", "/callback?state=a", "/api/events"]) {
+      for (const path of ["/", "/api/state", "/_astro/app.B1x2.js", "/covers/x.jpg", "/api/events"]) {
         assert.equal((await web.call("GET", path, { host })).status, 403, `${host} ${path}`);
       }
     }
     assert.equal((await web.call("GET", "/api/state")).status, 200);
     assert.equal((await web.call("GET", "/api/state", { host: "localhost:8006" })).status, 200);
-    assert.deepEqual(web.fakes.logins, []);
+    assert.deepEqual(web.fakes.rendered, []);
   });
 });
 
@@ -58,7 +59,7 @@ test("pages opened with localhost move to 127.0.0.1 and keep the path", async ()
   await withServer(async (web) => {
     const cases = [
       ["/", "/"],
-      ["/app.js?x=1", "/app.js"],
+      ["/_astro/app.B1x2.js?x=1", "/_astro/app.B1x2.js"],
       ["//evil.example/a", "//evil.example/a"],
     ] as const;
     for (const [path, target] of cases) {
@@ -76,15 +77,19 @@ test("every answer carries the security headers and never CORS", async () => {
       await web.call("GET", "/nothing"),
       await web.call("GET", "/api/state"),
       await web.call("GET", "/", { host: "evil.example" }),
-      await web.call("GET", "/callback?state=x"),
+      await web.call("GET", "/_astro/app.B1x2.js"),
       await web.call("OPTIONS", "/api/config", {
         headers: { origin: "http://evil.example", "access-control-request-method": "PUT" },
       }),
     ];
     for (const { headers } of replies) {
       const policy = String(headers["content-security-policy"]);
-      assert.match(policy, /^default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self';/);
-      assert.match(policy, /form-action 'self'; base-uri 'none'; frame-ancestors 'none'$/);
+      assert.equal(
+        policy,
+        "default-src 'self'; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co " +
+          "https://image-cdn-ak.spotifycdn.com https://image-cdn-fa.spotifycdn.com; object-src 'none'; " +
+          "form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      );
       assert.doesNotMatch(policy, /unsafe/);
       assert.equal(headers["x-content-type-options"], "nosniff");
       assert.equal(headers["referrer-policy"], "no-referrer");
@@ -107,7 +112,7 @@ test("changes need the origin of the page and JSON content", async () => {
       "http://localhost:8006",
       "https://127.0.0.1:8006",
     ];
-    const changes = [["PUT", "/api/config"], ["POST", "/api/sync"], ["DELETE", "/api/account"]] as const;
+    const changes = [["PUT", "/api/config"], ["POST", "/api/sync"], ["POST", "/api/playlists/inspect"]] as const;
     for (const origin of origins) {
       for (const [method, path] of changes) {
         assert.equal((await web.call(method, path, { headers: { origin } })).status, 403, `${origin} ${path}`);
@@ -129,53 +134,83 @@ test("changes need the origin of the page and JSON content", async () => {
   });
 });
 
-test("static files come from a fixed list", async () => {
+test("static files come from the client build and only /_astro is cached forever", async () => {
   await withServer(async (web) => {
-    const page = await web.call("GET", "/");
-    assert.equal(page.status, 200);
-    assert.equal(page.headers["content-type"], "text/html; charset=utf-8");
-    assert.equal((await web.call("GET", "/app.js")).headers["content-type"], "text/javascript; charset=utf-8");
-    assert.equal((await web.call("GET", "/css/site.css")).headers["content-type"], "text/css; charset=utf-8");
-    const cached = await web.call("GET", "/", { headers: { "if-none-match": page.headers.etag } });
+    const script = await web.call("GET", "/_astro/app.B1x2.js");
+    assert.equal(script.status, 200);
+    assert.equal(script.headers["content-type"], "text/javascript; charset=utf-8");
+    assert.equal(script.headers["cache-control"], "public, max-age=31536000, immutable");
+    assert.equal((await web.call("GET", "/_astro/site.C3y4.css")).headers["content-type"], "text/css; charset=utf-8");
+    const icon = await web.call("GET", "/favicon.svg");
+    assert.deepEqual([icon.status, icon.headers["cache-control"]], [200, "no-cache"]);
+    const cached = await web.call("GET", "/favicon.svg", { headers: { "if-none-match": icon.headers.etag } });
     assert.equal(cached.status, 304);
-    const head = await web.call("HEAD", "/");
+    const head = await web.call("HEAD", "/_astro/app.B1x2.js");
     assert.deepEqual([head.status, head.text], [200, ""]);
+    assert.equal((await web.call("GET", "/_astro/missing.js")).status, 404);
+    assert.equal((await web.call("GET", "/_astro/../index")).status, 404);
+    assert.deepEqual(web.fakes.rendered, []);
     const attempts = [
       "/../secrets.json",
       "/%2e%2e/secrets.json",
       "/..%2fsecrets.json",
-      "/%2e%2e%2fsecrets.json",
       "/..\\secrets.json",
-      "/..%5csecrets.json",
-      "/css/../../secrets.json",
-      "/css/..%2f..%2fsecrets.json",
+      "/_astro/../../secrets.json",
+      "/_astro/..%2f..%2fsecrets.json",
       "/%252e%252e/secrets.json",
       "/secrets.json%00.js",
       "//secrets.json",
-      "/notes.md",
-      "/C:/Windows/win.ini",
-      "/css",
-      "/css/",
+      "/index.html",
     ];
     for (const path of attempts) {
       const reply = await web.call("GET", path);
-      assert.equal(reply.status, 404, path);
-      assert.doesNotMatch(reply.text, /top-secret|not served/);
+      assert.doesNotMatch(reply.text, /top-secret|prerendered/, path);
     }
     assert.equal((await web.call("GET", "http://evil.example/")).status, 400);
+  });
+});
+
+test("pages go to the renderer with the state of GET /api/state", async () => {
+  await withServer(async (web) => {
+    web.fakes.raw = { playlists: [] };
+    const page = await web.call("GET", "/ajustes?tab=1");
+    assert.equal(page.status, 200);
+    assert.equal(page.headers["content-type"], "text/html; charset=utf-8");
+    assert.match(String(page.headers["content-security-policy"]), /^default-src 'self';/);
+    const [rendered] = web.fakes.rendered;
+    assert.equal(rendered?.path, "/ajustes?tab=1");
+    assert.deepEqual(rendered?.panel.auth, { required: false, passwordSet: false, signedIn: true });
+    assert.equal(rendered?.panel.lan, false);
+    assert.deepEqual(JSON.parse(JSON.stringify(rendered?.panel.state)), (await web.call("GET", "/api/state")).json);
+    assert.equal((await web.call("HEAD", "/")).status, 200);
+    web.fakes.renderMissing = true;
+    const missing = await web.call("GET", "/nothing");
+    assert.deepEqual([missing.status, missing.json["error"]], [404, "not-found"]);
+    assert.equal((await web.call("POST", "/ajustes", { body: {} })).status, 404);
+    assert.equal(web.fakes.rendered.length, 2);
+  });
+});
+
+test("a partial needs a request of the page itself", async () => {
+  await withServer(async (web) => {
+    assert.equal((await web.call("GET", "/partials/list")).status, 200);
+    const foreign = await web.call("GET", "/partials/list", { headers: { "sec-fetch-site": "cross-site" } });
+    assert.equal(foreign.status, 403);
+    assert.equal((await web.call("GET", "/partials/list", { headers: { origin: "http://evil.example" } })).status, 403);
+    const navigation = await web.call("GET", "/", { headers: { "sec-fetch-site": "cross-site" } });
+    assert.equal(navigation.status, 200);
   });
 });
 
 test("the state shows the raw configuration and what is really published", async () => {
   await withServer(
     async (web) => {
-      web.fakes.raw = { musicDir: "C:/New", web: { port: 9000, lan: true }, spotify: { clientId: CLIENT_ID } };
+      web.fakes.raw = { musicDir: "C:/New", web: { port: 9000, lan: true } };
       const { json } = await web.call("GET", "/api/state");
       assert.deepEqual(json["config"], web.fakes.raw);
       assert.deepEqual(json["auth"], { required: false, passwordSet: false, signedIn: true });
       assert.deepEqual(json["applied"], { musicDir: "C:/Old", port: 8006, lan: false });
       assert.deepEqual(json["needsStart"], ["musicDir", "web.port", "web.lan"]);
-      assert.equal(json["redirectUri"], "http://127.0.0.1:8006/callback");
       web.fakes.raw = { musicDir: "C:/Old", web: { port: 8006 } };
       assert.deepEqual((await web.call("GET", "/api/state")).json["needsStart"], []);
       web.fakes.raw = { nonsense: true };
@@ -291,96 +326,13 @@ test("inspecting passes on only the playlist id", async () => {
     assert.equal(found.headers["content-type"], "application/json; charset=utf-8");
     assert.deepEqual(web.fakes.inspected, [PLAYLIST_ID]);
     web.fakes.inspectError = new PlaylistNotAccessibleError();
-    const needed = await inspect(PLAYLIST_URL);
-    assert.deepEqual([needed.status, needed.json["error"]], [409, "account-needed"]);
-    web.fakes.connect();
     const missing = await inspect(PLAYLIST_URL);
     assert.deepEqual([missing.status, missing.json["error"]], [404, "not-accessible"]);
+    assert.match(String(missing.json["message"]), /Make it public/);
     web.fakes.inspectError = new Error("socket hang up");
     const failed = await inspect(PLAYLIST_URL);
     assert.deepEqual([failed.status, failed.json["error"]], [502, "spotify-unavailable"]);
     assert.doesNotMatch(failed.text, /socket/);
-  });
-});
-
-test("account playlists need a connected account and use the cache", async () => {
-  await withServer(async (web) => {
-    const none = await web.call("GET", "/api/account/playlists");
-    assert.deepEqual([none.status, none.json["error"]], [409, "account-needed"]);
-    web.fakes.connect();
-    assert.deepEqual((await web.call("GET", "/api/account/playlists")).json, { playlists: [] });
-    assert.deepEqual(web.fakes.playlistAges, [60_000]);
-    web.fakes.playlistsError = new Error("quota");
-    assert.equal((await web.call("GET", "/api/account/playlists")).status, 502);
-    web.fakes.connect(Date.now() + 60_000);
-    const blocked = await web.call("GET", "/api/account/playlists");
-    assert.equal(blocked.status, 503);
-    assert.ok(Number(blocked.json["retryAfterSec"]) > 50);
-    assert.equal((await web.call("DELETE", "/api/account")).status, 204);
-    assert.equal(web.fakes.accountState.status, "none");
-  });
-});
-
-test("the login saves a valid Client ID and starts with the published port", async () => {
-  await withServer(async (web) => {
-    const login = (body: unknown) => web.call("POST", "/api/account/login", { body });
-    for (const body of [{}, { clientId: "short" }, { clientId: "" }]) {
-      const refused = await login(body);
-      assert.deepEqual([refused.status, refused.json["path"]], [422, "spotify.clientId"]);
-    }
-    assert.equal(web.fakes.writes, 0);
-    web.fakes.raw = { spotify: { watchInterval: "5m" }, concurrency: 3 };
-    const started = await login({ clientId: CLIENT_ID });
-    assert.deepEqual(started.json, { authorizeUrl: "https://accounts.spotify.com/authorize?x" });
-    assert.deepEqual(web.fakes.raw, { spotify: { watchInterval: "5m", clientId: CLIENT_ID }, concurrency: 3 });
-    assert.equal(web.fakes.applied, 1);
-    assert.equal((await login({})).status, 200);
-    assert.equal((await login({ clientId: CLIENT_ID })).status, 200);
-    assert.equal(web.fakes.writes, 1);
-    assert.deepEqual(web.fakes.loginStarts[0], { clientId: CLIENT_ID, redirectUri: "http://127.0.0.1:8006/callback" });
-  });
-});
-
-test("the callback redirects to fixed places and never shows its parameters", async () => {
-  await withServer(async (web) => {
-    const crossSite = { headers: { "sec-fetch-site": "cross-site" } };
-    const query = "code=secret-code-value&state=bad-state-value&next=http://evil.example";
-    web.fakes.loginError = new Error("state bad-state-value and code secret-code-value do not match");
-    const refused = await web.call("GET", `/callback?${query}`, crossSite);
-    assert.equal(refused.status, 302);
-    assert.equal(refused.headers.location, "/#/account?error=failed");
-    assert.equal(refused.text, "");
-    assert.equal(logLines.some((line) => /secret-code-value|bad-state-value/.test(line)), false);
-    web.fakes.loginError = undefined;
-    const accepted = await web.call("GET", "/callback?code=c&state=s", crossSite);
-    assert.equal(accepted.headers.location, "/#/account");
-    assert.deepEqual(web.fakes.logins.at(-1), { code: "c", state: "s", error: undefined });
-  });
-});
-
-test("a pasted address is only read, and only when it is the callback", async () => {
-  await withServer(async (web) => {
-    const paste = (url: unknown) => web.call("POST", "/api/account/callback", { body: { url } });
-    const refused = [
-      "https://127.0.0.1:8006/callback?code=c",
-      "http://evil.example/callback?code=c",
-      "http://127.0.0.1:8006/other?code=c",
-      "http://localhost:8006/callback?code=c",
-      "http://127.0.0.1@evil.example/callback",
-      "http://a:b@127.0.0.1/callback",
-      "hello",
-      1,
-    ];
-    for (const url of refused) {
-      assert.equal((await paste(url)).status, 400, String(url));
-    }
-    assert.deepEqual(web.fakes.logins, []);
-    const accepted = await paste(" http://127.0.0.1:1234/callback?code=c&state=s&error=e ");
-    assert.equal(accepted.json["status"], "connected");
-    assert.deepEqual(web.fakes.logins, [{ code: "c", state: "s", error: "e" }]);
-    web.fakes.loginError = new LoginError("no", "not-allowed");
-    const failed = await paste("http://127.0.0.1/callback?state=s");
-    assert.deepEqual([failed.status, failed.json["error"], failed.json["reason"]], [400, "login-failed", "not-allowed"]);
   });
 });
 
@@ -400,22 +352,19 @@ test("an unexpected failure gives no details and the server goes on", async () =
   });
 });
 
-test("events start with the status and the account, and bursts are joined", async () => {
+test("events start with the status, and bursts are joined", async () => {
   await withServer(async (web) => {
     const reader = await web.listen();
     assert.equal(reader.response.headers["content-type"], "text/event-stream; charset=utf-8");
-    await reader.until((events) => events.length >= 2);
-    assert.deepEqual(reader.events.map((event) => event.type), ["status", "account"]);
+    await reader.until((events) => events.length >= 1);
+    assert.deepEqual(reader.events.map((event) => event.type), ["status"]);
     for (let count = 1; count <= 50; count += 1) {
       web.fakes.setStatus(makeStatus({ lastFullCheckAt: count }));
     }
     await reader.until((events) =>
       events.some((event) => event.type === "status" && event.status.lastFullCheckAt === 50),
     );
-    assert.equal(reader.events.length, 4);
-    web.fakes.accountListeners.forEach((listener) => listener());
-    await reader.until((events) => events.filter((event) => event.type === "account").length === 2);
-    assert.deepEqual(web.fakes.playlistAges, []);
+    assert.equal(reader.events.length, 3);
   });
 });
 
@@ -460,7 +409,7 @@ test("a slow client receives only the latest state and a dead one is dropped", (
   mock.timers.enable({ apis: ["setInterval"] });
   const fakes = new Fakes();
   const deps = fakes.deps("", undefined);
-  const stream = new EventStream(deps.service, deps.account, () => true);
+  const stream = new EventStream(deps.service, () => true);
   try {
     const slow = new FakeResponse();
     slow.accepts = false;
@@ -486,7 +435,6 @@ test("a slow client receives only the latest state and a dead one is dropped", (
     mock.timers.reset();
   }
   assert.equal(fakes.statusListeners.size, 0);
-  assert.equal(fakes.accountListeners.size, 0);
 });
 
 test("a busy port or a missing page folder is logged and does not throw", async () => {
@@ -514,4 +462,47 @@ test("closing ends the event streams and idle connections at once", async () => 
   });
   await Promise.all(closed);
   assert.ok(performance.now() - startedAt < 3_000);
+});
+
+test("a cover is only the image the sync saved for a configured playlist", async () => {
+  await withServer(async (web) => {
+    const other = "0123456789abcdefABCDEF";
+    web.fakes.raw = {
+      playlists: [
+        { name: "Mis: Favoritas", url: PLAYLIST_URL },
+        { name: "Sin portada", url: `https://open.spotify.com/playlist/${other}` },
+      ],
+    };
+    const folder = join(web.fakes.musicDir, "Mis_ Favoritas");
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, ".playlist2mp3.json"), JSON.stringify({ version: 1, cover: "https://i.scdn.co/image/a", tracks: {} }));
+    await writeFile(join(folder, "Mis_ Favoritas.jpg"), "jpeg-bytes");
+    await mkdir(join(web.fakes.musicDir, "Sin portada"), { recursive: true });
+    await writeFile(join(web.fakes.musicDir, "Sin portada", "Sin portada.jpg"), "user image");
+    await writeFile(join(web.fakes.musicDir, "secret.jpg"), "top-secret");
+
+    const cover = await web.call("GET", `/covers/${PLAYLIST_ID}.jpg`);
+    assert.deepEqual([cover.status, cover.headers["content-type"], cover.text], [200, "image/jpeg", "jpeg-bytes"]);
+    const refused = [
+      `/covers/${other}.jpg`,
+      "/covers/AAAAAAAAAAAAAAAAAAAAAA.jpg",
+      `/covers/${PLAYLIST_ID}.png`,
+      `/covers/${PLAYLIST_ID}`,
+      `/covers/${PLAYLIST_ID.slice(1)}.jpg`,
+      "/covers/../secret.jpg",
+      "/covers/..%2fsecret.jpg",
+      "/covers/%2e%2e%2fsecret.jpg",
+      "/covers/Mis%20Favoritas.jpg",
+      "/covers/secret.jpg",
+      `/covers/${PLAYLIST_ID}.jpg/..`,
+    ];
+    for (const path of refused) {
+      const reply = await web.call("GET", path);
+      assert.equal(reply.status, 404, path);
+      assert.doesNotMatch(reply.text, /top-secret|user image/, path);
+    }
+    web.fakes.raw = { nonsense: true };
+    assert.equal((await web.call("GET", `/covers/${PLAYLIST_ID}.jpg`)).status, 404);
+    assert.deepEqual(web.fakes.rendered, []);
+  });
 });

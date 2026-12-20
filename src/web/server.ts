@@ -1,13 +1,14 @@
+import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { isIPv4 } from "node:net";
-import { LoginError, type LoginProblem } from "../account/account.js";
-import type { LoginResult } from "../account/types.js";
 import { ConfigConflictError } from "../config/store.js";
 import { CONFIG_DEFAULTS, CONFIG_OPTIONS, ConfigError, extractPlaylistId, parseConfig } from "../config/schema.js";
+import { loadManifest } from "../filesystem/manifest.js";
+import { fileInDir, playlistDir, sanitizeSegment } from "../filesystem/paths.js";
 import type { AppConfig } from "../types/index.js";
 import { errorMessage } from "../utils/logger.js";
-import type { AppState, AppliedSettings, JsonObject, SaveResponse, StartSetting } from "./api.js";
-import { loadAssets, sendAsset, type Assets } from "./assets.js";
+import type { AppState, AppliedSettings, AuthView, JsonObject, SaveResponse, StartSetting } from "./api.js";
+import { IMMUTABLE_PREFIX, loadAssets, sendAsset, type Assets } from "./assets.js";
 import { WebAuth } from "./auth.js";
 import { PlaylistNotAccessibleError, type WebDeps } from "./deps.js";
 import { EventStream } from "./events.js";
@@ -27,7 +28,9 @@ import {
   setSecurityHeaders,
 } from "./http.js";
 
-const ACCOUNT_PLAYLISTS_MAX_AGE_MS = 60_000;
+const SIGN_IN_PAGE = "/acceso";
+const PARTIALS_PREFIX = "/partials/";
+const COVER_PATH = /^\/covers\/([0-9A-Za-z]{22})\.jpg$/;
 const CLOSE_GRACE_MS = 1_000;
 const MAX_CONNECTIONS = 256;
 
@@ -67,29 +70,6 @@ function startSettings(config: AppConfig, applied: AppliedSettings | undefined):
   return pending;
 }
 
-function parsePastedCallback(text: string): LoginResult {
-  const url = URL.canParse(text.trim()) ? new URL(text.trim()) : undefined;
-  if (
-    url === undefined ||
-    url.protocol !== "http:" ||
-    url.hostname !== "127.0.0.1" ||
-    url.pathname !== "/callback" ||
-    url.username !== "" ||
-    url.password !== ""
-  ) {
-    throw new HttpError(400, "bad-request", "Paste the whole address, starting with http://127.0.0.1 and containing /callback");
-  }
-  return loginResult(url.searchParams);
-}
-
-function loginResult(query: URLSearchParams): LoginResult {
-  return {
-    code: query.get("code") ?? undefined,
-    state: query.get("state") ?? undefined,
-    error: query.get("error") ?? undefined,
-  };
-}
-
 function toHttpError(error: unknown): HttpError | undefined {
   if (error instanceof HttpError) {
     return error;
@@ -117,17 +97,12 @@ class WebApp {
   ) {
     this.lan = deps.applied?.lan ?? !loopbackOnly;
     this.auth = new WebAuth(deps.passwords, deps.log, () => this.events.dropInactive());
-    this.events = new EventStream(deps.service, deps.account, (session) => this.isAuthorized(session));
+    this.events = new EventStream(deps.service, (session) => this.isAuthorized(session));
     this.routes = new Map<string, Route>([
-      ["GET /callback", { open: true, handle: (exchange) => this.finishLogin(exchange) }],
       ["GET /api/state", { open: true, handle: (exchange) => this.sendState(exchange) }],
       ["GET /api/events", { handle: ({ response, session }) => this.events.open(response, session) }],
       ["PUT /api/config", { handle: (exchange) => this.saveConfig(exchange) }],
       ["POST /api/playlists/inspect", { handle: (exchange) => this.inspect(exchange) }],
-      ["GET /api/account/playlists", { handle: (exchange) => this.sendAccountPlaylists(exchange) }],
-      ["POST /api/account/login", { handle: (exchange) => this.beginLogin(exchange) }],
-      ["POST /api/account/callback", { handle: (exchange) => this.finishPastedLogin(exchange) }],
-      ["DELETE /api/account", { handle: (exchange) => this.disconnectAccount(exchange) }],
       ["POST /api/sync", { handle: (exchange) => this.syncNow(exchange) }],
       ...(this.lan ? this.passwordRoutes() : []),
     ]);
@@ -172,20 +147,20 @@ class WebApp {
     const path = queryAt === -1 ? target : target.slice(0, queryAt);
     const reads = request.method === "GET" || request.method === "HEAD";
     const isApi = path.startsWith("/api/");
-    if (!this.lan && reads && !isApi && path !== "/callback" && host.startsWith("localhost")) {
+    if (!this.lan && reads && !isApi && host.startsWith("localhost")) {
       sendRedirect(response, `${this.publicAddress()}${path}`);
       return;
     }
-    if (isApi || !reads) {
+    const isPartial = path.startsWith(PARTIALS_PREFIX);
+    if (isApi || isPartial || !reads) {
       assertSameOrigin(request, host);
-    }
-    const asset = reads ? this.assets.get(path) : undefined;
-    if (asset !== undefined) {
-      sendAsset(request, response, asset);
-      return;
     }
     const session = this.lan ? this.auth.sessionOf(request) : undefined;
     const authorized = this.isAuthorized(session);
+    if (reads && !isApi) {
+      await this.read(request, response, path, isPartial, authorized);
+      return;
+    }
     const route = this.routes.get(`${request.method} ${path}`);
     if (!authorized && isApi && route?.open !== true) {
       throw new HttpError(401, "sign-in", "Sign in first");
@@ -198,6 +173,75 @@ class WebApp {
     response.on("close", () => gone.abort());
     const query = new URLSearchParams(queryAt === -1 ? "" : target.slice(queryAt));
     await route.handle({ request, response, query, session, authorized, signal: gone.signal });
+  }
+
+  private async read(
+    request: IncomingMessage,
+    response: ServerResponse,
+    path: string,
+    isPartial: boolean,
+    authorized: boolean,
+  ): Promise<void> {
+    const open = path === SIGN_IN_PAGE || path === `${SIGN_IN_PAGE}/` || path.startsWith(IMMUTABLE_PREFIX);
+    if (!authorized && !open) {
+      if (isPartial || COVER_PATH.test(path)) {
+        throw new HttpError(401, "sign-in", "Sign in first");
+      }
+      sendRedirect(response, SIGN_IN_PAGE, 303);
+      return;
+    }
+    const cover = COVER_PATH.exec(path)?.[1];
+    if (cover !== undefined || path.startsWith("/covers/")) {
+      await this.sendCover(response, cover);
+      return;
+    }
+    const asset = this.assets.get(path);
+    if (asset !== undefined) {
+      sendAsset(request, response, path, asset);
+      return;
+    }
+    if (path.startsWith(IMMUTABLE_PREFIX)) {
+      throw new HttpError(404, "not-found", "Not found");
+    }
+    const panel = await this.panelState(authorized);
+    await this.deps.pages(
+      request,
+      response,
+      () => sendError(response, new HttpError(404, "not-found", "Not found")),
+      { panel: { auth: panel.auth, lan: this.lan, state: panel.state } },
+    );
+  }
+
+  private async sendCover(response: ServerResponse, playlistId: string | undefined): Promise<void> {
+    const file = playlistId === undefined ? undefined : await this.coverFile(playlistId);
+    const image = file === undefined ? undefined : await readFile(file).catch(() => undefined);
+    if (image === undefined) {
+      throw new HttpError(404, "not-found", "Not found");
+    }
+    response.setHeader("Cache-Control", "no-cache");
+    response.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": image.length });
+    response.end(image);
+  }
+
+  private async coverFile(playlistId: string): Promise<string | undefined> {
+    let config: AppConfig;
+    try {
+      config = parseConfig((await this.deps.config.read()).raw);
+    } catch (error) {
+      if (error instanceof ConfigError) {
+        return undefined;
+      }
+      throw error;
+    }
+    const playlist = config.playlists.find((item) => item.playlistId === playlistId);
+    if (playlist === undefined) {
+      return undefined;
+    }
+    const dir = playlistDir(this.deps.musicDir, playlist.name);
+    if ((await loadManifest(dir, false)).cover === undefined) {
+      return undefined;
+    }
+    return fileInDir(dir, `${sanitizeSegment(playlist.name)}.jpg`);
   }
 
   private isAuthorized(session: string | undefined): boolean {
@@ -247,14 +291,18 @@ class WebApp {
   }
 
   private async sendState({ response, authorized }: Exchange): Promise<void> {
-    const auth = {
+    const { auth, state } = await this.panelState(authorized);
+    sendJson(response, 200, state ?? ({ auth } satisfies Pick<AppState, "auth">));
+  }
+
+  private async panelState(authorized: boolean): Promise<{ readonly auth: AuthView; readonly state: AppState | undefined }> {
+    const auth: AuthView = {
       required: this.lan,
       passwordSet: this.lan && (await this.auth.hasPassword()),
       signedIn: authorized,
     };
     if (!authorized) {
-      sendJson(response, 200, { auth } satisfies Pick<AppState, "auth">);
-      return;
+      return { auth, state: undefined };
     }
     const { raw, etag } = await this.deps.config.read();
     const state: AppState = {
@@ -265,11 +313,9 @@ class WebApp {
       options: CONFIG_OPTIONS,
       applied: this.deps.applied,
       needsStart: this.startSettingsOf(raw),
-      redirectUri: this.redirectUri(),
-      account: this.deps.account.state(),
       status: this.deps.service.status(),
     };
-    sendJson(response, 200, state);
+    return { auth, state };
   }
 
   private startSettingsOf(raw: JsonObject): StartSetting[] {
@@ -339,91 +385,16 @@ class WebApp {
     try {
       sendJson(response, 200, await this.deps.inspect(playlistId, signal));
     } catch (error) {
-      if (!(error instanceof PlaylistNotAccessibleError)) {
-        throw this.spotifyUnavailable(error);
+      if (error instanceof PlaylistNotAccessibleError) {
+        throw new HttpError(
+          404,
+          "not-accessible",
+          "The playlist does not exist or is private. Make it public in Spotify and paste the link again.",
+        );
       }
-      if (this.deps.account.state().status !== "connected") {
-        throw new HttpError(409, "account-needed", "The playlist does not exist or is private. Connect Spotify to open private playlists.");
-      }
-      throw new HttpError(404, "not-accessible", "The playlist does not exist or your account cannot open it");
+      this.deps.log.warn(`Spotify could not be read for the web: ${errorMessage(error)}`);
+      throw new HttpError(502, "spotify-unavailable", "Spotify did not answer. Try again in a moment.");
     }
-  }
-
-  private async sendAccountPlaylists({ response }: Exchange): Promise<void> {
-    const { account } = this.deps;
-    if (account.state().status !== "connected") {
-      throw new HttpError(409, "account-needed", "Connect your Spotify account first");
-    }
-    try {
-      sendJson(response, 200, { playlists: await account.playlists(ACCOUNT_PLAYLISTS_MAX_AGE_MS) });
-    } catch (error) {
-      throw this.spotifyUnavailable(error);
-    }
-  }
-
-  private spotifyUnavailable(error: unknown): HttpError {
-    this.deps.log.warn(`Spotify could not be read for the web: ${errorMessage(error)}`);
-    const account = this.deps.account.state();
-    const blockedMs = account.status === "connected" ? (account.blockedUntil ?? 0) - Date.now() : 0;
-    return blockedMs > 0
-      ? new HttpError(503, "spotify-unavailable", "Spotify asks to wait before more requests", {
-          retryAfterSec: Math.ceil(blockedMs / 1000),
-        })
-      : new HttpError(502, "spotify-unavailable", "Spotify did not answer. Try again in a moment.");
-  }
-
-  private async beginLogin({ request, response }: Exchange): Promise<void> {
-    const body = await readJsonObject(request);
-    const { raw, etag } = await this.deps.config.read();
-    const current = parseConfig(raw).spotify.clientId;
-    let clientId = current;
-    if (body["clientId"] !== undefined) {
-      const spotify = isJsonObject(raw["spotify"]) ? raw["spotify"] : {};
-      const next = { ...raw, spotify: { ...spotify, clientId: requiredText(body, "clientId").trim() } };
-      clientId = parseConfig(next).spotify.clientId;
-      if (clientId !== undefined && clientId !== current) {
-        await this.writeConfig(next, etag);
-      }
-    }
-    if (clientId === undefined) {
-      throw new ConfigError("Enter the Client ID of your Spotify app", "spotify.clientId");
-    }
-    sendJson(response, 200, this.deps.account.beginLogin(clientId, this.redirectUri()));
-  }
-
-  private redirectUri(): string {
-    return `${this.publicAddress()}/callback`;
-  }
-
-  private async completeLogin(result: LoginResult): Promise<LoginProblem | undefined> {
-    try {
-      await this.deps.account.completeLogin(result);
-      return undefined;
-    } catch (error) {
-      const secrets = [result.code, result.state].filter((value) => value !== undefined && value !== "");
-      const reason = secrets.reduce<string>((text, secret) => text.replaceAll(secret ?? "", "***"), errorMessage(error));
-      this.deps.log.warn(`The Spotify account was not connected: ${reason}`);
-      return error instanceof LoginError ? error.problem : "failed";
-    }
-  }
-
-  private async finishLogin({ response, query }: Exchange): Promise<void> {
-    const problem = await this.completeLogin(loginResult(query));
-    sendRedirect(response, problem === undefined ? "/#/account" : `/#/account?error=${problem}`);
-  }
-
-  private async finishPastedLogin({ request, response }: Exchange): Promise<void> {
-    const result = parsePastedCallback(requiredText(await readJsonObject(request), "url"));
-    const problem = await this.completeLogin(result);
-    if (problem !== undefined) {
-      throw new HttpError(400, "login-failed", "Spotify did not connect the account. Start again.", { reason: problem });
-    }
-    sendJson(response, 200, this.deps.account.state());
-  }
-
-  private async disconnectAccount({ response }: Exchange): Promise<void> {
-    await this.deps.account.logout();
-    sendEmpty(response, 204);
   }
 
   private async syncNow({ response }: Exchange): Promise<void> {

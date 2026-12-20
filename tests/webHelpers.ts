@@ -1,11 +1,10 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { request as httpRequest, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
 import { join } from "node:path";
-import type { AccountState, LoginResult } from "../src/account/types.js";
 import type { ServiceStatus } from "../src/status/types.js";
 import type { AppConfig } from "../src/types/index.js";
 import { rootLogger } from "../src/utils/logger.js";
-import type { JsonObject, RemovalPreview, ServerEvent } from "../src/web/api.js";
+import type { JsonObject, PanelLocals, RemovalPreview, ServerEvent } from "../src/web/api.js";
 import { ConfigConflictError } from "../src/config/store.js";
 import type { WebDeps } from "../src/web/deps.js";
 import { startWebServer, type WebServer } from "../src/web/server.js";
@@ -15,7 +14,6 @@ export const PORT = 8006;
 export const HOST = `127.0.0.1:${PORT}`;
 export const LAN_HOST = `192.168.1.20:${PORT}`;
 export const PLAYLIST_ID = "37i9dQZF1DXcBWIGoYBM5M";
-export const CLIENT_ID = "0123456789abcdef0123456789abcdef";
 
 export function makeStatus(overrides: Partial<ServiceStatus> = {}): ServiceStatus {
   return {
@@ -43,28 +41,13 @@ export class Fakes {
   failPasswordUpdate = false;
   currentStatus = makeStatus();
   statusListeners = new Set<(status: ServiceStatus) => void>();
-  accountState: AccountState = { status: "none" };
-  accountListeners = new Set<() => void>();
-  logins: LoginResult[] = [];
-  loginStarts: { clientId: string; redirectUri: string }[] = [];
-  loginError: Error | undefined;
-  playlistAges: number[] = [];
-  playlistsError: Error | undefined;
+  rendered: { path: string; panel: PanelLocals }[] = [];
+  renderMissing = false;
+  musicDir = "";
   inspected: string[] = [];
   inspectError: Error | undefined;
   readError: Error | undefined;
   applyError: Error | undefined;
-
-  connect(blockedUntil?: number): void {
-    this.accountState = {
-      status: "connected",
-      name: "Someone",
-      authorizedAt: 1,
-      expiresAt: 2,
-      blockedUntil,
-      problem: undefined,
-    };
-  }
 
   setStatus(status: ServiceStatus): void {
     this.currentStatus = status;
@@ -75,6 +58,16 @@ export class Fakes {
     return {
       applied,
       staticDir,
+      musicDir: this.musicDir,
+      pages: (request, response, next, { panel }) => {
+        if (this.renderMissing) {
+          next();
+          return;
+        }
+        this.rendered.push({ path: request.url ?? "", panel });
+        response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        response.end(`<!doctype html><title>${request.url}</title>`);
+      },
       log: rootLogger.child("Web"),
       config: {
         read: async () => {
@@ -122,35 +115,6 @@ export class Fakes {
           return this.removals;
         },
       },
-      account: {
-        state: () => this.accountState,
-        beginLogin: (clientId, redirectUri) => {
-          this.loginStarts.push({ clientId, redirectUri });
-          return { authorizeUrl: "https://accounts.spotify.com/authorize?x" };
-        },
-        completeLogin: async (result) => {
-          this.logins.push(result);
-          if (this.loginError !== undefined) {
-            throw this.loginError;
-          }
-          this.connect();
-          return this.accountState;
-        },
-        logout: async () => {
-          this.accountState = { status: "none" };
-        },
-        playlists: async (maxAgeMs) => {
-          this.playlistAges.push(maxAgeMs);
-          if (this.playlistsError !== undefined) {
-            throw this.playlistsError;
-          }
-          return [];
-        },
-        onChange: (listener) => {
-          this.accountListeners.add(listener);
-          return () => this.accountListeners.delete(listener);
-        },
-      },
       assertMusicDir: (musicDir) => {
         if (musicDir === "music") {
           throw new Error("Not a full path");
@@ -167,8 +131,6 @@ export class Fakes {
           coverUrl: undefined,
           total: 3,
           unavailable: 0,
-          isPrivate: false,
-          origin: "anonymous",
         };
       },
     };
@@ -291,13 +253,15 @@ export interface ServerOptions {
 export async function withServer(fn: (harness: Harness) => Promise<void>, options: ServerOptions = {}): Promise<void> {
   await withTempDir(async (dir) => {
     const staticDir = join(dir, "web");
-    await mkdir(join(staticDir, "css"), { recursive: true });
-    await writeFile(join(staticDir, "index.html"), "<!doctype html><title>home</title>");
-    await writeFile(join(staticDir, "app.js"), "export {};");
-    await writeFile(join(staticDir, "css", "site.css"), "body{}");
+    await mkdir(join(staticDir, "_astro"), { recursive: true });
+    await writeFile(join(staticDir, "favicon.svg"), "<svg/>");
+    await writeFile(join(staticDir, "_astro", "app.B1x2.js"), "export {};");
+    await writeFile(join(staticDir, "_astro", "site.C3y4.css"), "body{}");
+    await writeFile(join(staticDir, "index.html"), "prerendered");
     await writeFile(join(staticDir, "notes.md"), "not served");
     await writeFile(join(dir, "secrets.json"), "top-secret");
     const fakes = options.fakes ?? new Fakes();
+    fakes.musicDir = join(dir, "music");
     const applied = options.unapplied ? undefined : (options.applied ?? { musicDir: undefined, port: PORT, lan: false });
     const server = await startWebServer(fakes.deps(staticDir, applied), { host: options.bind ?? "127.0.0.1", port: 0 });
     if (server === undefined) {

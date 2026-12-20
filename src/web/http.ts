@@ -4,15 +4,19 @@ import type { ApiError, ApiErrorCode, JsonObject } from "./api.js";
 
 const BODY_LIMIT_BYTES = 256 * 1024;
 const JSON_CONTENT_TYPE = /^application\/json\s*(?:;|$)/i;
+const IMAGE_HOSTS = [
+  "https://i.scdn.co",
+  "https://mosaic.scdn.co",
+  "https://image-cdn-ak.spotifycdn.com",
+  "https://image-cdn-fa.spotifycdn.com",
+];
 const PRIVATE_NAME = /^[^.]+$|\.(?:local|lan|home|internal|localdomain|home\.arpa)$/;
 
 const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Content-Security-Policy": [
-    "default-src 'none'",
-    "script-src 'self'",
-    "style-src 'self'",
-    "connect-src 'self'",
-    "img-src 'self' https://*.scdn.co https://*.spotifycdn.com",
+    "default-src 'self'",
+    `img-src 'self' data: ${IMAGE_HOSTS.join(" ")}`,
+    "object-src 'none'",
     "form-action 'self'",
     "base-uri 'none'",
     "frame-ancestors 'none'",
@@ -29,7 +33,7 @@ export class HttpError extends Error {
     readonly status: number,
     readonly code: ApiErrorCode,
     message: string,
-    readonly details: Pick<ApiError, "path" | "removals" | "retryAfterSec" | "reason"> = {},
+    readonly details: Pick<ApiError, "path" | "removals" | "retryAfterSec"> = {},
   ) {
     super(message);
     this.name = "HttpError";
@@ -52,8 +56,8 @@ export function sendEmpty(response: ServerResponse, status: number): void {
   response.end();
 }
 
-export function sendRedirect(response: ServerResponse, location: string): void {
-  response.writeHead(302, { Location: location });
+export function sendRedirect(response: ServerResponse, location: string, status = 302): void {
+  response.writeHead(status, { Location: location });
   response.end();
 }
 
