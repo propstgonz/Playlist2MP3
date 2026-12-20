@@ -51,6 +51,7 @@ export interface FolderPlan {
   readonly fetched: PlaylistFetchResult;
   readonly tracks: readonly SpotifyTrack[];
   readonly origin: PlaylistOrigin;
+  readonly revision: string | undefined;
   readonly complete: boolean;
   readonly held: boolean;
   readonly listIsStale: boolean;
@@ -191,7 +192,8 @@ export async function planFolder(
   const accountFailing = fetched.degraded === true || deps.source.accountSession?.() === "failing";
   const held = loaded.source === "account" && origin === "anonymous" && accountFailing;
   const listIsCurrent = fetched.source === "full" || target.maxTracks !== undefined;
-  const complete = !held && ((fetched.complete && listIsCurrent) || tracks.length < fetched.tracks.length);
+  const trusted = (fetched.complete && listIsCurrent) || tracks.length < fetched.tracks.length;
+  const complete = !held && trusted;
   const listIsStale = held || fetched.source === "embed";
   if (held) {
     logger.warn("This playlist is normally read with your Spotify account, which is not answering. Until it does, songs are only added.");
@@ -208,7 +210,7 @@ export async function planFolder(
     fileNameTemplate,
     renames: !listIsStale,
   });
-  return { dir, fetched, tracks, origin, complete, held, listIsStale, loaded, plan };
+  return { dir, fetched, tracks, origin, revision: trusted ? fetched.revision : undefined, complete, held, listIsStale, loaded, plan };
 }
 
 export async function syncPlaylist(
@@ -228,7 +230,7 @@ async function syncFolder(target: SyncTarget, deps: SyncDeps, signal?: AbortSign
   const dryRun = config.dryRun;
 
   try {
-    const { dir, fetched, tracks, origin, complete, held, listIsStale, loaded, plan } = await planFolder(
+    const { dir, fetched, tracks, origin, revision, complete, held, listIsStale, loaded, plan } = await planFolder(
       target,
       { ...deps, logger },
       config.fileName,
@@ -283,7 +285,7 @@ async function syncFolder(target: SyncTarget, deps: SyncDeps, signal?: AbortSign
         removed: removals.length,
         unchanged,
         failed: 0,
-        revision: complete ? fetched.revision : undefined,
+        revision,
         error: undefined,
       };
     }
@@ -427,7 +429,7 @@ async function syncFolder(target: SyncTarget, deps: SyncDeps, signal?: AbortSign
       removed,
       unchanged,
       failed,
-      revision: complete ? fetched.revision : undefined,
+      revision,
       error: undefined,
     };
   } catch (error) {

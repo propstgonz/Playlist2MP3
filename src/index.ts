@@ -1,9 +1,13 @@
 import { mkdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { WebApiAccount } from "./account/account.js";
+import { SecretsStore } from "./account/secrets.js";
 import { runtimePaths } from "./config/load.js";
+import { parseConfig } from "./config/schema.js";
 import { ConfigStore } from "./config/store.js";
 import { createPipelineOps } from "./downloader/pipeline.js";
 import { updateYtDlp } from "./downloader/updater.js";
+import { CombinedSource } from "./playlist/combined.js";
 import { SpotifyClient } from "./playlist/spotify.js";
 import { Service } from "./service.js";
 import { isMusicMounted } from "./setup/mount.js";
@@ -27,15 +31,30 @@ async function main(): Promise<void> {
   await rm(workDir, { recursive: true, force: true });
   await mkdir(workDir, { recursive: true });
 
-  const service = new Service({
+  const secrets = new SecretsStore(join(dirname(paths.configFile), "secrets.json"));
+  const account = await WebApiAccount.open({ secrets });
+  const source = new CombinedSource(
+    new SpotifyClient({ logger: rootLogger.child("spotify") }),
+    account,
+    () => service.config?.spotify.watchIntervalMs ?? parseConfig({}).spotify.watchIntervalMs,
+  );
+  const service: Service = new Service({
     store: new ConfigStore(paths.configFile),
-    source: new SpotifyClient({ logger: rootLogger.child("spotify") }),
+    source,
     ops: createPipelineOps(),
     musicDir: paths.musicDir,
     tempDir: workDir,
     logger: rootLogger,
     isMusicReady: () => isMusicMounted(paths.musicDir),
     updateDownloader: (signal) => updateYtDlp(rootLogger.child("yt-dlp"), signal),
+  });
+  let accountStatus = account.state().status;
+  account.onChange(() => {
+    const { status } = account.state();
+    if (status !== accountStatus) {
+      accountStatus = status;
+      service.syncNow();
+    }
   });
   await service.run(controller.signal);
 

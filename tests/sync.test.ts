@@ -468,10 +468,10 @@ test("while the Spotify account fails, the anonymous list only adds songs, also 
     const renamed = { ...b, title: "Beta (anonymous)", position: 1 };
     for (const [state, degraded] of [["failing", false], ["active", true]] as const) {
       session = state;
-      set([renamed, c], { degraded, coverUrl: "cover-anonymous" });
+      set([renamed, c], { degraded, coverUrl: "cover-anonymous", revision: "degraded:r" });
       const ops = fakeOps();
       const held = (await cycle(config, source, ops, root)).playlists[0];
-      assert.deepEqual([held?.removed, held?.renamed, held?.revision], [0, 0, undefined]);
+      assert.deepEqual([held?.removed, held?.renamed, held?.revision], [0, 0, "degraded:r"]);
       assert.deepEqual([ops.numbers, ops.images], [[], []]);
       assert.deepEqual((await files(root, "Rock")).filter((f) => f.endsWith(".mp3")), ["Artist - Alpha.mp3", "Artist - Beta.mp3", "Artist - Gamma.mp3"]);
       assert.equal(await readFile(join(dir, "Rock.m3u"), "utf8"), m3u);
