@@ -4,7 +4,15 @@ import type { AppConfig, PlaylistSummary, SpotifyTrack, SyncMode } from "../type
 import { errorMessage, type Logger } from "../utils/logger.js";
 import { runWithSemaphore, type Semaphore } from "../utils/concurrency.js";
 import { fileInDir, playlistDir, sanitizeSegment } from "../filesystem/paths.js";
-import { fileExists, listMp3Files, removeIfExists, renameNoOverwrite, writeFileAtomic, writeIfChanged } from "../filesystem/files.js";
+import {
+  fileExists,
+  listMp3Files,
+  purgeTempFiles,
+  removeIfExists,
+  renameNoOverwrite,
+  writeFileAtomic,
+  writeIfChanged,
+} from "../filesystem/files.js";
 import { loadManifest, manifestPath, serializeManifest } from "../filesystem/manifest.js";
 import { runTrackPipeline, type PipelineOps } from "../downloader/pipeline.js";
 import type { PlaylistSource } from "../playlist/spotify.js";
@@ -132,13 +140,19 @@ export async function syncPlaylist(
 
     const loaded = exists
       ? await loadManifest(dir, !dryRun)
-      : { tracks: new Map<string, string>(), album: undefined, cover: undefined, status: "missing" as const };
+      : { tracks: new Map<string, string>(), album: undefined, cover: undefined, retag: [], status: "missing" as const };
     if (loaded.status === "corrupt") {
       logger.warn(
         dryRun
           ? "The folder index is unreadable; it would be set aside and rebuilt from the files on disk"
           : "The folder index was unreadable; it was set aside and is being rebuilt from the files on disk",
       );
+    }
+    if (exists && !dryRun) {
+      const purged = await purgeTempFiles(dir);
+      if (purged > 0) {
+        logger.info(`Removed ${purged} unfinished temporary files left by an interrupted run`);
+      }
     }
     const diskFiles = exists ? await listMp3Files(dir) : [];
 
@@ -164,15 +178,17 @@ export async function syncPlaylist(
     const adopted = plan.actions.filter((a) => a.kind === "keep" && a.adopted).length;
     const unchanged = plan.actions.filter((a) => a.kind === "keep").length;
     const albumCurrent = loaded.album === target.name;
-    const adoptedFiles = plan.actions.flatMap((a) => (a.kind === "keep" && a.adopted ? [a.file] : []));
+    const adoptedIds = plan.actions.flatMap((a) => (a.kind === "keep" && a.adopted ? [a.track.id] : []));
+    const retagIds = albumCurrent
+      ? [...new Set([...adoptedIds, ...loaded.retag])].filter((id) => plan.manifest.has(id))
+      : [...plan.manifest.keys()];
 
     if (dryRun) {
       for (const action of [...downloads, ...renames, ...removals]) {
         logger.info(`[dry run] would ${describeAction(action)}`);
       }
-      const retags = albumCurrent ? adoptedFiles.length : plan.manifest.size;
       logger.info(
-        `[dry run] ${downloads.length} to download, ${renames.length} to rename, ${removals.length} to remove, ${unchanged} unchanged (${adopted} adopted), ${retags} to set album "${target.name}"`,
+        `[dry run] ${downloads.length} to download, ${renames.length} to rename, ${removals.length} to remove, ${unchanged} unchanged (${adopted} adopted), ${retagIds.length} to set album "${target.name}"`,
       );
       await syncCover(dir, `${sanitizeSegment(target.name)}.jpg`, fetched.coverUrl, loaded.cover, true, deps.ops, logger);
       return {
@@ -191,45 +207,61 @@ export async function syncPlaylist(
     const manifest = new Map(plan.manifest);
     let albumMarker = loaded.album;
     let coverMarker = loaded.cover;
+    let retagMarker: readonly string[] = loaded.retag;
     let saving: Promise<unknown> = Promise.resolve();
     const persist = (): Promise<unknown> => {
       saving = saving.then(() =>
-        writeIfChanged(manifestPath(dir), serializeManifest(manifest, { album: albumMarker, cover: coverMarker })),
+        writeIfChanged(manifestPath(dir), serializeManifest(manifest, { album: albumMarker, cover: coverMarker, retag: retagMarker })),
       );
       return saving;
     };
 
     let renamed = 0;
     for (const action of renames) {
-      if (await renameNoOverwrite(fileInDir(dir, action.from), fileInDir(dir, action.to))) {
-        renamed += 1;
-        logger.info(`Renamed: "${action.from}" -> "${action.to}"`);
-      } else {
-        manifest.set(action.track.id, action.from);
+      try {
+        if (await renameNoOverwrite(fileInDir(dir, action.from), fileInDir(dir, action.to))) {
+          renamed += 1;
+          logger.info(`Renamed: "${action.from}" -> "${action.to}"`);
+          continue;
+        }
         logger.warn(`Could not rename "${action.from}": "${action.to}" already exists`);
+      } catch (error) {
+        logger.warn(`Could not rename "${action.from}": ${errorMessage(error)}`);
       }
+      manifest.set(action.track.id, action.from);
     }
+    let removed = 0;
     for (const action of removals) {
-      await removeIfExists(fileInDir(dir, action.file));
-      logger.info(`Removed: "${action.file}" (no longer in the Spotify playlist)`);
+      try {
+        await removeIfExists(fileInDir(dir, action.file));
+        removed += 1;
+        logger.info(`Removed: "${action.file}" (no longer in the Spotify playlist)`);
+      } catch (error) {
+        manifest.set(action.trackId, action.file);
+        logger.warn(`Could not remove "${action.file}": ${errorMessage(error)}`);
+      }
     }
     if (adopted > 0) {
       logger.info(`Adopted ${adopted} existing files into the folder index`);
     }
-    const retags = albumCurrent ? adoptedFiles : [...manifest.values()];
-    let retagFailures = 0;
-    for (const file of retags) {
+    const retagFailures: string[] = [];
+    for (const id of retagIds) {
+      const file = manifest.get(id);
+      if (file === undefined) {
+        continue;
+      }
       try {
         await deps.ops.setAlbum(fileInDir(dir, file), target.name);
       } catch (error) {
-        retagFailures += 1;
+        retagFailures.push(id);
         logger.warn(`Could not set album tag on "${file}": ${errorMessage(error)}`);
       }
     }
-    if (retags.length > 0) {
-      logger.info(`Album tag set to "${target.name}" on ${retags.length - retagFailures} files`);
+    if (retagIds.length > 0) {
+      logger.info(`Album tag set to "${target.name}" on ${retagIds.length - retagFailures.length} files`);
     }
-    albumMarker = retagFailures === 0 ? target.name : undefined;
+    albumMarker = target.name;
+    retagMarker = retagFailures;
     await persist();
 
     logger.info(`${downloads.length} new tracks to download`);
@@ -273,7 +305,7 @@ export async function syncPlaylist(
     await persist();
 
     logger.info(
-      `Done: ${downloaded} downloaded, ${renamed} renamed, ${removals.length} removed, ${unchanged} unchanged, ${failed} failed`,
+      `Done: ${downloaded} downloaded, ${renamed} renamed, ${removed} removed, ${unchanged} unchanged, ${failed} failed`,
     );
     return {
       name: target.name,
@@ -281,7 +313,7 @@ export async function syncPlaylist(
       unavailable: fetched.unavailable,
       downloaded,
       renamed,
-      removed: removals.length,
+      removed,
       unchanged,
       failed,
       error: undefined,

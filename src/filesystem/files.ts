@@ -1,5 +1,8 @@
 import { copyFile, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { basename, dirname } from "node:path";
+import { constants } from "node:fs";
+import { basename, dirname, join } from "node:path";
+
+export const TEMP_SUFFIX = ".playlist2mp3-tmp";
 
 function hasCode(error: unknown, code: string): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === code;
@@ -52,7 +55,14 @@ async function moveFile(from: string, to: string): Promise<void> {
     if (!hasCode(error, "EXDEV")) {
       throw error;
     }
-    await copyFile(from, to);
+    const partial = `${to}${TEMP_SUFFIX}`;
+    try {
+      await copyFile(from, partial, constants.COPYFILE_EXCL);
+      await rename(partial, to);
+    } catch (copyError) {
+      await removeIfExists(partial);
+      throw copyError;
+    }
     await unlink(from);
   }
 }
@@ -76,7 +86,7 @@ export async function renameNoOverwrite(from: string, to: string): Promise<boole
     if ((await readdir(dirname(to))).includes(basename(to))) {
       return false;
     }
-    const bridge = `${from}.renaming`;
+    const bridge = `${from}${TEMP_SUFFIX}`;
     await rename(from, bridge);
     await rename(bridge, to);
     return true;
@@ -86,7 +96,7 @@ export async function renameNoOverwrite(from: string, to: string): Promise<boole
 }
 
 export async function writeFileAtomic(path: string, content: string | Uint8Array): Promise<void> {
-  const temp = `${path}.tmp`;
+  const temp = `${path}${TEMP_SUFFIX}`;
   try {
     await writeFile(temp, content);
     await rename(temp, path);
@@ -94,6 +104,14 @@ export async function writeFileAtomic(path: string, content: string | Uint8Array
     await removeIfExists(temp);
     throw error;
   }
+}
+
+export async function purgeTempFiles(dir: string): Promise<number> {
+  const leftovers = (await readdir(dir)).filter((name) => name.endsWith(TEMP_SUFFIX));
+  for (const name of leftovers) {
+    await removeIfExists(join(dir, name));
+  }
+  return leftovers.length;
 }
 
 export async function writeIfChanged(path: string, content: string): Promise<boolean> {

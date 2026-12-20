@@ -323,3 +323,24 @@ test("a <playlist>.jpg the user put in the folder is never replaced, and dry run
     assert.equal(await readFile(join(root, "music", "Rock", "Rock.jpg"), "utf8"), "mine");
   });
 });
+
+test("files left half-written by an interrupted run are purged and only failed album tags are retried", async () => {
+  await withTempDir(async (root) => {
+    const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
+    const source = fakeSource({ p1: [a, b, c] });
+    await cycle(config, source, fakeOps(), root);
+    const dir = join(root, "music", "Rock");
+    await writeFile(join(dir, "Artist - Alpha.mp3.playlist2mp3-tmp"), "half");
+    await writeFile(join(dir, ".playlist2mp3.json"), (await readFile(join(dir, ".playlist2mp3.json"), "utf8")).replace(/"album": "Rock",\n/, ""));
+    const flaky = fakeOps();
+    await cycle(config, source, { ...flaky, setAlbum: async (path, album) => (basename(path) === "Artist - Beta.mp3" ? Promise.reject(new Error("locked")) : flaky.setAlbum(path, album)) }, root);
+    assert.equal((await files(root, "Rock")).some((name) => name.endsWith("playlist2mp3-tmp")), false);
+    assert.equal(flaky.retagged.length, 2);
+    const next = fakeOps();
+    await cycle(config, source, next, root);
+    assert.deepEqual(next.retagged, ["Artist - Beta.mp3|Rock"]);
+    const last = fakeOps();
+    await cycle(config, source, last, root);
+    assert.deepEqual(last.retagged, []);
+  });
+});

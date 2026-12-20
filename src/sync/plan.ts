@@ -47,9 +47,13 @@ export function buildPlan(input: PlanInput): SyncPlan {
   const onDisk = new Map(input.diskFiles.map((file) => [key(file), file]));
   const owners = new Map<string, string>();
   const manifest = new Map<string, string>();
+  const inexact = new Set<string>();
   for (const [id, file] of input.manifest) {
     const actual = exact.has(file) ? file : onDisk.get(key(file));
     if (actual !== undefined) {
+      if (actual !== file) {
+        inexact.add(id);
+      }
       owners.set(key(actual), id);
       manifest.set(id, actual);
     }
@@ -79,7 +83,11 @@ export function buildPlan(input: PlanInput): SyncPlan {
     }
 
     const existing = onDisk.get(key(target));
-    if (existing !== undefined && !owners.has(key(existing))) {
+    const owner = existing !== undefined ? owners.get(key(existing)) : undefined;
+    if (existing !== undefined && (owner === undefined || (!listed.has(owner) && !inexact.has(owner)))) {
+      if (owner !== undefined) {
+        manifest.delete(owner);
+      }
       owners.set(key(existing), track.id);
       manifest.set(track.id, existing);
       actions.push({ kind: "keep", track, file: existing, adopted: true });
@@ -105,7 +113,7 @@ export function buildPlan(input: PlanInput): SyncPlan {
       continue;
     }
     manifest.delete(id);
-    if (![...manifest.values()].some((other) => key(other) === key(file))) {
+    if (!inexact.has(id) && ![...manifest.values()].some((other) => key(other) === key(file))) {
       actions.push({ kind: "remove", trackId: id, file });
     }
   }

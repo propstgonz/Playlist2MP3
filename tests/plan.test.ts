@@ -153,3 +153,16 @@ test("an indexed file is kept under its current name when renames are off", () =
   assert.deepEqual(kinds(result.actions), ["keep:Old Name.mp3"]);
   assert.equal(result.manifest.get("t1"), "Old Name.mp3");
 });
+
+test("mirror never removes a file that only matches an indexed name by letter case", () => {
+  const result = plan({ tracks: [one], manifest: new Map([["t1", "Artist - One.mp3"], ["gone", "Artist - Gone.mp3"]]), diskFiles: ["Artist - One.mp3", "artist - gone.mp3"] });
+  assert.deepEqual(kinds(result.actions), ["keep:Artist - One.mp3"]);
+  assert.equal(result.manifest.has("gone"), false);
+});
+
+test("a song replaced by the same song under a new Spotify id takes over the existing file", () => {
+  const replacement = makeTrack("new", "One");
+  const result = plan({ tracks: [replacement], manifest: new Map([["t1", "Artist - One.mp3"]]), diskFiles: ["Artist - One.mp3"] });
+  assert.deepEqual(kinds(result.actions), ["keep:Artist - One.mp3"]);
+  assert.deepEqual([...result.manifest], [["new", "Artist - One.mp3"]]);
+});
