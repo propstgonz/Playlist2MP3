@@ -286,14 +286,14 @@ test("a random mirror folder still drops old songs when only the first maxTracks
   });
 });
 
-test("the playlist cover is saved once as cover.jpg and replaced only when Spotify changes it", async () => {
+test("the playlist cover is saved once as <playlist>.jpg and replaced only when Spotify changes it", async () => {
   await withTempDir(async (root) => {
     const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
     const source = fakeSource({ p1: [a] });
     source.lists.set("p1", { tracks: [a], unavailable: 0, complete: true, source: "full", coverUrl: "cover-1" });
     const first = fakeOps();
     await cycle(config, source, first, root);
-    const cover = join(root, "music", "Rock", "cover.jpg");
+    const cover = join(root, "music", "Rock", "Rock.jpg");
     assert.equal(await readFile(cover, "utf8"), "image-cover-1");
     assert.deepEqual(first.images, ["cover-1"]);
     source.lists.set("p1", { tracks: [a], unavailable: 0, complete: true, source: "full", coverUrl: "https://image-cdn-ak.spotifycdn.com/image/one" });
@@ -308,7 +308,7 @@ test("the playlist cover is saved once as cover.jpg and replaced only when Spoti
   });
 });
 
-test("a cover.jpg the user put in the folder is never replaced, and dry run saves no cover", async () => {
+test("a <playlist>.jpg the user put in the folder is never replaced, and dry run saves no cover", async () => {
   await withTempDir(async (root) => {
     const source = fakeSource({ p1: [a] });
     source.lists.set("p1", { tracks: [a], unavailable: 0, complete: true, source: "full", coverUrl: "cover-1" });
@@ -316,10 +316,10 @@ test("a cover.jpg the user put in the folder is never replaced, and dry run save
     await cycle(makeConfig({ dryRun: true, playlists: playlists(["Rock", "p1"]) }), source, dry, root);
     assert.deepEqual(dry.images, []);
     await mkdir(join(root, "music", "Rock"), { recursive: true });
-    await writeFile(join(root, "music", "Rock", "cover.jpg"), "mine");
+    await writeFile(join(root, "music", "Rock", "Rock.jpg"), "mine");
     const ops = fakeOps();
     await cycle(makeConfig({ playlists: playlists(["Rock", "p1"]) }), source, ops, root);
     assert.deepEqual(ops.images, []);
-    assert.equal(await readFile(join(root, "music", "Rock", "cover.jpg"), "utf8"), "mine");
+    assert.equal(await readFile(join(root, "music", "Rock", "Rock.jpg"), "utf8"), "mine");
   });
 });

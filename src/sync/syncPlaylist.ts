@@ -10,8 +10,6 @@ import { runTrackPipeline, type PipelineOps } from "../downloader/pipeline.js";
 import type { PlaylistSource } from "../playlist/spotify.js";
 import { buildM3u, buildPlan, type PlanAction } from "./plan.js";
 
-export const COVER_FILE = "cover.jpg";
-
 export interface SyncTarget {
   readonly name: string;
   readonly playlistId: string;
@@ -67,6 +65,7 @@ function imageKey(url: string): string {
 
 async function syncCover(
   dir: string,
+  fileName: string,
   url: string | undefined,
   owned: string | undefined,
   dryRun: boolean,
@@ -76,13 +75,13 @@ async function syncCover(
   if (url === undefined) {
     return owned;
   }
-  const path = join(dir, COVER_FILE);
+  const path = join(dir, fileName);
   const exists = await fileExists(path);
   if (exists && (owned === undefined || imageKey(owned) === imageKey(url))) {
     return owned;
   }
   if (dryRun) {
-    logger.info(`[dry run] would save the playlist cover to ${COVER_FILE}`);
+    logger.info(`[dry run] would save the playlist cover to "${fileName}"`);
     return owned;
   }
   const image = await ops.fetchImage(url, logger);
@@ -95,7 +94,7 @@ async function syncCover(
     logger.warn(`Could not save the playlist cover: ${errorMessage(error)}`);
     return owned;
   }
-  logger.info(`Playlist cover saved to ${COVER_FILE}`);
+  logger.info(`Playlist cover saved to "${fileName}"`);
   return url;
 }
 
@@ -174,7 +173,7 @@ export async function syncPlaylist(
       logger.info(
         `[dry run] ${downloads.length} to download, ${renames.length} to rename, ${removals.length} to remove, ${unchanged} unchanged (${adopted} adopted), ${retags} to set album "${target.name}"`,
       );
-      await syncCover(dir, fetched.coverUrl, loaded.cover, true, deps.ops, logger);
+      await syncCover(dir, `${sanitizeSegment(target.name)}.jpg`, fetched.coverUrl, loaded.cover, true, deps.ops, logger);
       return {
         name: target.name,
         total: tracks.length,
@@ -269,7 +268,7 @@ export async function syncPlaylist(
     await saving;
 
     await writeIfChanged(join(dir, `${sanitizeSegment(target.name)}.m3u`), buildM3u(tracks, manifest));
-    coverMarker = await syncCover(dir, fetched.coverUrl, coverMarker, false, deps.ops, logger);
+    coverMarker = await syncCover(dir, `${sanitizeSegment(target.name)}.jpg`, fetched.coverUrl, coverMarker, false, deps.ops, logger);
     await persist();
 
     logger.info(
