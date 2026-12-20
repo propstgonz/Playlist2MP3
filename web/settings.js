@@ -337,7 +337,8 @@ export function mountSettings(root) {
     if (target?.input) {
       target.error.textContent = `${S.serverError} ${failure.message}`;
       target.input.setAttribute("aria-invalid", "true");
-      target.input.focus();
+      target.input.focus({ preventScroll: true });
+      target.error.scrollIntoView({ block: "center" });
     } else {
       summaryError.textContent = `${S.errorSummary} ${failure.message}`;
       summaryError.scrollIntoView({ block: "nearest" });
