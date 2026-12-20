@@ -210,6 +210,7 @@ export async function planFolder(
     complete,
     fileNameTemplate,
     renames: !listIsStale,
+    retained: new Set(loaded.source === "account" && origin === "anonymous" ? fetched.unavailableIds : []),
   });
   return { dir, fetched, tracks, origin, revision: trusted ? fetched.revision : undefined, complete, held, listIsStale, loaded, plan };
 }
@@ -243,6 +244,10 @@ async function syncFolder(target: SyncTarget, deps: SyncDeps, signal?: AbortSign
     }
     if (plan.removalsBlocked > 0) {
       logger.warn(`${plan.removalsBlocked} files no longer in the playlist were kept because the track list may be incomplete`);
+    }
+
+    if (plan.retained > 0) {
+      logger.info(`${plan.retained} files are kept: their songs are still in the playlist, but only your Spotify account could play them`);
     }
 
     const downloads = plan.actions.flatMap((a) => (a.kind === "download" ? [a] : []));
@@ -293,7 +298,7 @@ async function syncFolder(target: SyncTarget, deps: SyncDeps, signal?: AbortSign
 
     const manifest = new Map(plan.manifest);
     const tags = new Map(loaded.tags);
-    const source = complete && tracks.length > 0 ? origin : loaded.source;
+    const source = complete && tracks.length > 0 && plan.retained === 0 ? origin : loaded.source;
     let coverState: CoverState = { cover: loaded.cover, coverHash: loaded.coverHash };
     let saving: Promise<unknown> = Promise.resolve();
     const persist = (): Promise<unknown> => {
