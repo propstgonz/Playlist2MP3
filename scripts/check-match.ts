@@ -22,7 +22,11 @@ async function tracksFromArgs(args: readonly string[]): Promise<SpotifyTrack[]> 
   const playlistId = extractPlaylistId(first);
   if (playlistId !== undefined) {
     const playlist = await new SpotifyClient({ logger: rootLogger.child("spotify") }).getPlaylist(playlistId);
-    return playlist.tracks.slice(0, Number(args[1] ?? playlist.tracks.length));
+    const limit = Number(args[1] ?? playlist.tracks.length);
+    if (!Number.isInteger(limit) || limit < 1) {
+      usage();
+    }
+    return playlist.tracks.slice(0, limit);
   }
   const manual = MANUAL_PATTERN.exec(args.join(" "));
   if (!manual?.[1] || !manual[2]) {

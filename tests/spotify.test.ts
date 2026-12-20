@@ -310,3 +310,76 @@ test("builds lazy chunk urls from the webpack chunk map, preferred chunks first"
     "https://cdn/x/56.cccc3333.js",
   ]);
 });
+
+test("a full list that stops short of its total, or has no total, is not complete", async () => {
+  const page = (offset: number): unknown[] =>
+    offset < 200 ? Array.from({ length: 100 }, (_, i) => partnerTrack(offset + i)) : [];
+  const short = makeFetch({ pathfinder: (url) => new Response(partnerPage(page(offsetOf(url)), 300), { status: 200 }) });
+  await withFetch(short.fetch, async () => {
+    const result = await client().getPlaylist("p");
+    assert.equal(result.source, "full");
+    assert.equal(result.tracks.length, 200);
+    assert.equal(result.complete, false);
+  });
+  const untotalled = makeFetch({
+    pathfinder: (url) =>
+      new Response(JSON.stringify({ data: { playlistV2: { content: { items: page(offsetOf(url)) } } } }), { status: 200 }),
+  });
+  await withFetch(untotalled.fetch, async () => {
+    const result = await client().getPlaylist("p");
+    assert.equal(result.tracks.length, 200);
+    assert.equal(result.complete, false);
+  });
+});
+
+test("playlists fetched in parallel all use a query hash rotated by one of them", async () => {
+  const router = makeFetch({
+    pathfinder: (url) =>
+      hashOf(url) === KNOWN_QUERY_HASHES.fetchPlaylist
+        ? new Response(JSON.stringify({ errors: [{ message: "PersistedQueryNotFound" }] }), { status: 200 })
+        : new Response(partnerPage([partnerTrack(1)], 1), { status: 200 }),
+  });
+  await withFetch(router.fetch, async () => {
+    const spotify = client();
+    const results = await Promise.all([spotify.getPlaylist("a"), spotify.getPlaylist("b"), spotify.getPlaylist("c")]);
+    assert.deepEqual(results.map((r) => r.source), ["full", "full", "full"]);
+  });
+  assert.equal(router.calls.filter((u) => u === WEB_PLAYER_URL).length, 1);
+});
+
+test("a missing playlist does not break the session refresh of another one", async () => {
+  const router = makeFetch({
+    pathfinder: (_url, call) =>
+      call === 0 ? new Response("no", { status: 401 }) : new Response(partnerPage([partnerTrack(1)], 1), { status: 200 }),
+  });
+  const handler = (async (input: string | URL | Request, init?: RequestInit) =>
+    String(input).includes("/embed/playlist/gone")
+      ? new Response("", { status: 404 })
+      : router.fetch(input, init)) as typeof fetch;
+  await withFetch(handler, async () => {
+    const spotify = client();
+    const [good, gone] = await Promise.allSettled([spotify.getPlaylist("good"), spotify.getPlaylist("gone")]);
+    assert.equal(gone.status, "rejected");
+    assert.equal(good.status === "fulfilled" ? good.value.source : "rejected", "full");
+  });
+});
+
+test("retries a page that fails transiently instead of dropping to the embed list", async () => {
+  const total = 250;
+  const router = makeFetch({
+    pathfinder: (url, call) => {
+      if (call === 1) {
+        return new Response("bad gateway", { status: 502 });
+      }
+      const offset = offsetOf(url);
+      const items = Array.from({ length: Math.min(100, total - offset) }, (_, i) => partnerTrack(offset + i));
+      return new Response(partnerPage(items, total), { status: 200 });
+    },
+  });
+  await withFetch(router.fetch, async () => {
+    const result = await client().getPlaylist("p");
+    assert.equal(result.source, "full");
+    assert.equal(result.tracks.length, total);
+    assert.equal(result.complete, true);
+  });
+});

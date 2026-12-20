@@ -1,7 +1,7 @@
 import type { SpotifyPlaylist, SpotifyTrack } from "../types/index.js";
 import { errorMessage, rootLogger, type Logger } from "../utils/logger.js";
 import { abortableSleep } from "../utils/duration.js";
-import { NonRetryableError } from "../utils/retry.js";
+import { NonRetryableError, withRetry } from "../utils/retry.js";
 import { EMBED_BASE, fetchEmbedPage, type EmbedSession } from "./embedPage.js";
 import { SpotifyClientTokenProvider, type ClientTokenProvider } from "./clientToken.js";
 import { QueryHashProvider } from "./queryHash.js";
@@ -221,20 +221,19 @@ export class SpotifyClient implements PlaylistSource {
     const collected = new Map<string, SpotifyTrack>();
     let unavailable = 0;
     let offset = 0;
+    let total = 0;
 
     for (;;) {
-      const data = (await pathfinderQuery(
-        this.context(),
-        "fetchPlaylist",
-        { uri: `spotify:playlist:${playlistId}`, offset, limit: PAGE_SIZE, enableWatchFeedEntrypoint: false },
+      const variables = { uri: `spotify:playlist:${playlistId}`, offset, limit: PAGE_SIZE, enableWatchFeedEntrypoint: false };
+      const data = (await withRetry(() => pathfinderQuery(this.context(), "fetchPlaylist", variables, signal), {
         signal,
-      )) as PartnerPlaylistData | undefined;
+      })) as PartnerPlaylistData | undefined;
       const content = data?.playlistV2?.content;
       if (content === undefined) {
         throw new NonRetryableError(`Spotify returned no playlist data for ${playlistId}`);
       }
       const items = content.items ?? [];
-      const total = content.totalCount ?? 0;
+      total = content.totalCount ?? Number.POSITIVE_INFINITY;
       this.logger.debug(`Playlist ${playlistId}: page at offset ${offset}, ${items.length} items of ${total}`);
 
       items.forEach((item, index) => {
@@ -254,12 +253,13 @@ export class SpotifyClient implements PlaylistSource {
         await abortableSleep(this.pageDelayMs, signal);
       }
     }
-    return { tracks: [...collected.values()], unavailable, complete: true };
+    return { tracks: [...collected.values()], unavailable, complete: offset >= total };
   }
 
   async getPlaylist(playlistId: string, signal?: AbortSignal): Promise<PlaylistFetchResult> {
-    this.tokenReference = `${EMBED_BASE}/playlist/${playlistId}`;
-    const page = await fetchEmbedPage<EmbedPlaylistEntity>(this.tokenReference, signal);
+    const reference = `${EMBED_BASE}/playlist/${playlistId}`;
+    const page = await fetchEmbedPage<EmbedPlaylistEntity>(reference, signal);
+    this.tokenReference = reference;
     this.rememberSession(page.session);
     const embed: PlaylistFetchResult = { ...mapEmbedTracks(page.entity), source: "embed" };
 
