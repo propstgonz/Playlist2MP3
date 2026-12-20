@@ -17,6 +17,14 @@ export function runtimePaths(env: NodeJS.ProcessEnv = process.env): RuntimePaths
   };
 }
 
+export function parseConfigText(text: string, path: string): unknown {
+  try {
+    return JSON.parse(text.replace(/^﻿/, ""));
+  } catch (error) {
+    throw new ConfigError(`"${path}" is not valid JSON: ${errorMessage(error)}`);
+  }
+}
+
 export async function loadConfig(path: string): Promise<AppConfig> {
   let text: string;
   try {
@@ -27,18 +35,12 @@ export async function loadConfig(path: string): Promise<AppConfig> {
     );
   }
 
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text.replace(/^﻿/, ""));
-  } catch (error) {
-    throw new ConfigError(`"${path}" is not valid JSON: ${errorMessage(error)}`);
-  }
-
+  const raw = parseConfigText(text, path);
   try {
     return parseConfig(raw);
   } catch (error) {
     if (error instanceof ConfigError) {
-      throw new ConfigError(`${path}: ${error.message}`);
+      throw new ConfigError(`${path}: ${error.message}`, error.path);
     }
     throw error;
   }
