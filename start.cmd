@@ -15,7 +15,7 @@ for /f %%i in ('%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoP
 docker run --rm %TTY% -v "%DIR%:/project" %IMAGE% prepare || goto fail_prepare
 
 docker compose build || goto fail_compose
-docker compose up -d || goto fail_compose
+docker compose up -d || (ping -n 4 127.0.0.1 >nul & docker compose up -d) || goto fail_compose
 
 echo.
 echo Playlist2MP3 en marcha.
