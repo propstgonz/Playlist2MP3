@@ -3,13 +3,6 @@ import type { ServiceControl } from "../status/control.js";
 import type { Logger } from "../utils/logger.js";
 import type { AppliedSettings, InspectedPlaylist, JsonObject } from "./api.js";
 
-export class ConfigConflictError extends Error {
-  constructor() {
-    super("The configuration changed since it was loaded");
-    this.name = "ConfigConflictError";
-  }
-}
-
 export class PlaylistNotAccessibleError extends Error {
   constructor() {
     super("The playlist does not exist or is private");

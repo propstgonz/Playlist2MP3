@@ -10,8 +10,11 @@ import { updateYtDlp } from "./downloader/updater.js";
 import { CombinedSource } from "./playlist/combined.js";
 import { SpotifyClient } from "./playlist/spotify.js";
 import { Service } from "./service.js";
+import { APPLIED_VARIABLE } from "./setup/compose.js";
 import { isMusicMounted } from "./setup/mount.js";
-import { rootLogger } from "./utils/logger.js";
+import { errorMessage, rootLogger } from "./utils/logger.js";
+import { startWebServer } from "./web/server.js";
+import { parseApplied, webDeps } from "./web/wiring.js";
 
 async function main(): Promise<void> {
   const paths = runtimePaths();
@@ -38,8 +41,9 @@ async function main(): Promise<void> {
     account,
     () => service.config?.spotify.watchIntervalMs ?? parseConfig({}).spotify.watchIntervalMs,
   );
+  const store = new ConfigStore(paths.configFile);
   const service: Service = new Service({
-    store: new ConfigStore(paths.configFile),
+    store,
     source,
     ops: createPipelineOps(),
     musicDir: paths.musicDir,
@@ -56,7 +60,24 @@ async function main(): Promise<void> {
       service.syncNow();
     }
   });
+  try {
+    await service.applyConfig();
+  } catch (error) {
+    rootLogger.debug(`Configuration not applied at start: ${errorMessage(error)}`);
+  }
+  const applied = parseApplied(process.env[APPLIED_VARIABLE]);
+  const web =
+    service.config?.web.enabled === false
+      ? undefined
+      : await startWebServer(
+          webDeps({ applied, staticDir: paths.webDir, log: rootLogger.child("web"), store, secrets, service, account, source }),
+          { host: paths.webHost, port: paths.webPort },
+        );
+  if (web !== undefined) {
+    rootLogger.info(`Settings page: http://127.0.0.1:${applied?.port ?? web.port}`);
+  }
   await service.run(controller.signal);
+  await web?.close();
 
   await rm(workDir, { recursive: true, force: true });
   rootLogger.info("Shutdown complete");

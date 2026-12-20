@@ -18,6 +18,7 @@ RUN apk add --no-cache ffmpeg python3 setpriv \
 
 WORKDIR /app
 ENV NODE_ENV=production \
+    WEB_HOST=0.0.0.0 \
     PATH=/opt/yt-dlp/bin:$PATH \
     HOME=/tmp/playlist2mp3/home \
     XDG_CACHE_HOME=/tmp/playlist2mp3/cache

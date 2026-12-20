@@ -7,6 +7,9 @@ export interface RuntimePaths {
   readonly configFile: string;
   readonly musicDir: string;
   readonly tempDir: string;
+  readonly webDir: string;
+  readonly webHost: string;
+  readonly webPort: number;
 }
 
 export function runtimePaths(env: NodeJS.ProcessEnv = process.env): RuntimePaths {
@@ -14,6 +17,9 @@ export function runtimePaths(env: NodeJS.ProcessEnv = process.env): RuntimePaths
     configFile: env["CONFIG_FILE"] || "/config/config.json",
     musicDir: env["MUSIC_DIR"] || "/music",
     tempDir: env["TEMP_DIR"] || "/tmp/playlist2mp3",
+    webDir: env["WEB_DIR"] || "web",
+    webHost: env["WEB_HOST"] || "127.0.0.1",
+    webPort: Number(env["WEB_PORT"] || 8006),
   };
 }
 

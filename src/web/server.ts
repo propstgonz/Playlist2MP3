@@ -1,13 +1,14 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { isIPv4 } from "node:net";
 import type { LoginResult } from "../account/types.js";
+import { ConfigConflictError } from "../config/store.js";
 import { CONFIG_DEFAULTS, CONFIG_OPTIONS, ConfigError, extractPlaylistId, parseConfig } from "../config/schema.js";
 import type { AppConfig } from "../types/index.js";
 import { errorMessage } from "../utils/logger.js";
 import type { AppState, AppliedSettings, JsonObject, SaveResponse, StartSetting } from "./api.js";
 import { loadAssets, sendAsset, type Assets } from "./assets.js";
 import { WebAuth } from "./auth.js";
-import { ConfigConflictError, PlaylistNotAccessibleError, type WebDeps } from "./deps.js";
+import { PlaylistNotAccessibleError, type WebDeps } from "./deps.js";
 import { EventStream } from "./events.js";
 import {
   assertJsonContent,
@@ -288,7 +289,7 @@ class WebApp {
     const config = parseConfig(raw);
     this.assertMusicDir(config.musicDir);
     if ((await this.deps.config.read()).etag !== etag) {
-      throw new ConfigConflictError();
+      throw new ConfigConflictError("config.json");
     }
     if (body["confirmRemovals"] !== true) {
       const removals = (await this.deps.service.previewRemovals(config, signal)).filter(

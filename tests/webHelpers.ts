@@ -6,7 +6,8 @@ import type { ServiceStatus } from "../src/status/types.js";
 import type { AppConfig } from "../src/types/index.js";
 import { rootLogger } from "../src/utils/logger.js";
 import type { JsonObject, RemovalPreview, ServerEvent } from "../src/web/api.js";
-import { ConfigConflictError, type WebDeps } from "../src/web/deps.js";
+import { ConfigConflictError } from "../src/config/store.js";
+import type { WebDeps } from "../src/web/deps.js";
 import { startWebServer, type WebServer } from "../src/web/server.js";
 import { withTempDir } from "./helpers.js";
 
@@ -84,7 +85,7 @@ export class Fakes {
         },
         write: async (raw, etag) => {
           if (etag !== `v${this.version}`) {
-            throw new ConfigConflictError();
+            throw new ConfigConflictError("config.json");
           }
           this.raw = raw;
           this.version += 1;
