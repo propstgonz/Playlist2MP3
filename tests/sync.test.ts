@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { AppConfig, SpotifyTrack, SyncMode } from "../src/types/index.js";
 import type { PipelineOps } from "../src/downloader/pipeline.js";
@@ -380,5 +380,70 @@ test("an index written before per-track tags is retagged once, then left alone",
     const after = fakeOps();
     await cycle(config, source, after, root);
     assert.deepEqual(after.numbers, []);
+  });
+});
+
+test("an out of date embed list never removes songs nor moves track numbers", async () => {
+  await withTempDir(async (root) => {
+    const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
+    const source = fakeSource({ p1: [a, b, c] });
+    await cycle(config, source, fakeOps(), root);
+    source.lists.set("p1", { tracks: [a, { ...c, position: 2 }], unavailable: 0, complete: true, source: "embed" });
+    const ops = fakeOps();
+    const summary = await cycle(config, source, ops, root);
+    assert.equal(summary.playlists[0]?.removed, 0);
+    assert.equal((await files(root, "Rock")).includes("Artist - Beta.mp3"), true);
+    assert.deepEqual(ops.numbers, []);
+  });
+});
+
+test("a file caught halfway through a rename is recovered, not deleted", async () => {
+  await withTempDir(async (root) => {
+    const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
+    const source = fakeSource({ p1: [a] });
+    await cycle(config, source, fakeOps(), root);
+    const song = join(root, "music", "Rock", "Artist - Alpha.mp3");
+    await rename(song, `${song}.playlist2mp3-renaming`);
+    const ops = fakeOps();
+    await cycle(config, source, ops, root);
+    assert.deepEqual(ops.resolved, []);
+    assert.equal(await readFile(song, "utf8"), "audio-a1");
+  });
+});
+
+test("an empty MP3 is downloaded again instead of being adopted", async () => {
+  await withTempDir(async (root) => {
+    const song = join(root, "music", "Rock", "Artist - Alpha.mp3");
+    await mkdir(join(root, "music", "Rock"), { recursive: true });
+    await writeFile(song, "");
+    await cycle(makeConfig({ playlists: playlists(["Rock", "p1"]) }), fakeSource({ p1: [a] }), fakeOps(), root);
+    assert.equal(await readFile(song, "utf8"), "audio-a1");
+  });
+});
+
+test("a file that appeared during the download is tagged on the next cycle", async () => {
+  await withTempDir(async (root) => {
+    const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
+    const source = fakeSource({ p1: [a] });
+    const racing: PipelineOps = { ...fakeOps(), commit: async (from, to) => { await writeFile(to, "mine"); return commitFile(from, to); } };
+    await cycle(config, source, racing, root);
+    const next = fakeOps();
+    await cycle(config, source, next, root);
+    assert.deepEqual(next.numbers, ["Artist - Alpha.mp3#1"]);
+  });
+});
+
+test("a cover the user swapped in over the downloaded one survives a cover change on Spotify", async () => {
+  await withTempDir(async (root) => {
+    const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
+    const source = fakeSource({ p1: [a] });
+    source.lists.set("p1", { tracks: [a], unavailable: 0, complete: true, source: "full", coverUrl: "cover-1" });
+    await cycle(config, source, fakeOps(), root);
+    const cover = join(root, "music", "Rock", "Rock.jpg");
+    await writeFile(cover, "mine");
+    source.lists.set("p1", { tracks: [a], unavailable: 0, complete: true, source: "full", coverUrl: "cover-2" });
+    await cycle(config, source, fakeOps(), root);
+    await cycle(config, source, fakeOps(), root);
+    assert.equal(await readFile(cover, "utf8"), "mine");
   });
 });

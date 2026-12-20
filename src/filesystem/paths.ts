@@ -64,7 +64,7 @@ export function renderFileName(template: string, track: SpotifyTrack): string {
     .replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? "")
     .replace(/\s*-\s*-\s*/g, " - ")
     .replace(/^[\s-]+|[\s-]+$/g, "");
-  return `${sanitizeSegment(rendered)}.mp3`;
+  return `${sanitizeSegment(rendered).replace(/^\./, "_")}.mp3`;
 }
 
 export function withIdSuffix(fileName: string, trackId: string): string {

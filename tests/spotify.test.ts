@@ -436,3 +436,15 @@ test("an unreachable web player does not start the rediscovery cooldown", async 
     assert.equal(await hashes.refresh("fetchPlaylist", KNOWN_QUERY_HASHES.fetchPlaylist), ROTATED_HASH);
   });
 });
+
+test("a complete full list wins over an out of date embed page that still shows removed songs", async () => {
+  const router = makeFetch({
+    embedTracks: [embedItem(1), embedItem(2), embedItem(3)],
+    pathfinder: () => new Response(partnerPage([partnerTrack(1)], 1), { status: 200 }),
+  });
+  await withFetch(router.fetch, async () => {
+    const result = await client().getPlaylist("p");
+    assert.equal(result.source, "full");
+    assert.equal(result.tracks.length, 1);
+  });
+});
