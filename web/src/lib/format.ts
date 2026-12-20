@@ -1,4 +1,5 @@
 import { T } from "../texts.js";
+import { UNIT_MS, parseDuration } from "./duration.js";
 
 const relative = new Intl.RelativeTimeFormat("es", { numeric: "auto" });
 
@@ -34,22 +35,25 @@ export function formatTime(ms: number, style: TimeStyle, timeZone?: string): str
   }
 }
 
-const UNIT_MS: Record<string, number> = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
 export const UNITS = ["s", "m", "h", "d"] as const;
 
 export function splitDuration(value: string): { amount: string; unit: string } {
-  const match = /^(\d+(?:\.\d+)?)\s*([smhd])$/i.exec(value.trim());
-  if (!match) {
+  const parsed = parseDuration(value);
+  if (parsed === undefined) {
     return { amount: "", unit: "m" };
   }
-  const ms = Number(match[1]) * (UNIT_MS[(match[2] ?? "m").toLowerCase()] ?? 60_000);
   for (const unit of ["d", "h", "m", "s"]) {
     const size = UNIT_MS[unit] ?? 1000;
-    if (ms % size === 0) {
-      return { amount: String(ms / size), unit };
+    if (parsed.ms % size === 0) {
+      return { amount: String(parsed.ms / size), unit };
     }
   }
-  return { amount: String(Math.round(ms / 1000)), unit: "s" };
+  return { amount: String(Math.round(parsed.ms / 1000)), unit: "s" };
+}
+
+export function amountLimits(minMs: number, maxMs: number, unit: string): { min: number; max: number } {
+  const size = UNIT_MS[unit] ?? 1000;
+  return { min: Math.max(1, Math.ceil(minMs / size)), max: Math.max(1, Math.floor(maxMs / size)) };
 }
 
 export function humanDuration(value: string): string {
@@ -58,4 +62,8 @@ export function humanDuration(value: string): string {
     return value;
   }
   return `${amount} ${(amount === "1" ? T.settings.unitsOne : T.settings.units)[unit] ?? unit}`;
+}
+
+export function exampleFileName(template: string): string {
+  return template.replace(/\{([^}]*)\}/g, (whole, key: string) => T.settings.sample[key] ?? whole).replace(/[<>:"/\\|?*]/g, "");
 }

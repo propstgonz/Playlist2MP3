@@ -1,6 +1,7 @@
 import type { ServerEvent } from "../../../src/web/api.js";
 import { T } from "../texts.js";
 import { setPath } from "../lib/config.js";
+import { amountLimits, exampleFileName } from "../lib/format.js";
 import { ApiFailure, byId, saveConfig } from "./api.js";
 
 const S = T.settings;
@@ -71,7 +72,34 @@ export function setupSettings(): ((event: ServerEvent) => void) | undefined {
           control.disabled = !on.checked;
         }
       }
+      const amount = field.querySelector<HTMLInputElement>('[data-role="amount"]');
+      const unit = field.querySelector<HTMLSelectElement>('[data-role="unit"]');
+      const minMs = Number(field.dataset["minMs"]);
+      const maxMs = Number(field.dataset["maxMs"]);
+      if (amount !== null && unit !== null && field.dataset["minMs"] !== undefined && Number.isFinite(minMs) && Number.isFinite(maxMs)) {
+        const range = amountLimits(minMs, maxMs, unit.value);
+        amount.min = String(range.min);
+        amount.max = String(range.max);
+      }
+      const example = field.querySelector<HTMLElement>("[data-example]");
+      const input = field.querySelector<HTMLInputElement>('input[type="text"]');
+      if (example !== null && input !== null) {
+        example.textContent = S.example(exampleFileName(input.value));
+      }
     }
+  };
+
+  const external = byId("external-change");
+  let externalSeen = false;
+  const showExternal = (): void => {
+    if (external === null || !externalSeen) {
+      return;
+    }
+    const text = external.querySelector("p");
+    if (text !== null) {
+      text.textContent = dirty().length > 0 ? S.externalChange : S.externalChangeClean;
+    }
+    external.hidden = false;
   };
 
   const refreshBar = (): void => {
@@ -82,6 +110,7 @@ export function setupSettings(): ((event: ServerEvent) => void) | undefined {
     for (const field of fields) {
       field.classList.toggle("changed", controls(field).some(changed));
     }
+    showExternal();
   };
 
   const clearErrors = (): void => {
@@ -101,9 +130,13 @@ export function setupSettings(): ((event: ServerEvent) => void) | undefined {
     const message = failure instanceof ApiFailure ? failure.message : T.errors.unknown;
     const path = failure instanceof ApiFailure ? failure.detail.path : undefined;
     const field = fields.find((item) => item.dataset["path"] === path);
-    const error = field?.querySelector(".field-error");
-    const control = field?.querySelector<Control>("input:not([disabled]), select:not([disabled])");
-    if (field !== undefined && error !== null && error !== undefined) {
+    const error = field?.querySelector<HTMLElement>(".field-error");
+    const control =
+      error === null || error === undefined
+        ? undefined
+        : (field?.querySelector<Control>(`[aria-describedby~="${error.id}"]:not([disabled])`) ??
+          field?.querySelector<Control>("input:checked, input:not([disabled]), select:not([disabled])"));
+    if (error !== null && error !== undefined) {
       error.textContent = message;
       control?.setAttribute("aria-invalid", "true");
       control?.focus();
@@ -113,7 +146,10 @@ export function setupSettings(): ((event: ServerEvent) => void) | undefined {
     }
   };
 
-  form.addEventListener("input", refreshBar);
+  form.addEventListener("input", () => {
+    syncDisabled();
+    refreshBar();
+  });
   form.addEventListener("change", () => {
     syncDisabled();
     refreshBar();
@@ -123,6 +159,7 @@ export function setupSettings(): ((event: ServerEvent) => void) | undefined {
       syncDisabled();
       clearErrors();
       refreshBar();
+      fields[0]?.querySelector<Control>("input, select")?.focus();
     });
   });
 
@@ -168,10 +205,8 @@ export function setupSettings(): ((event: ServerEvent) => void) | undefined {
   refreshBar();
   return (event) => {
     if (event.type === "config" && !saving && event.etag !== document.body.dataset["etag"]) {
-      const notice = byId("external-change");
-      if (notice !== null) {
-        notice.hidden = false;
-      }
+      externalSeen = true;
+      showExternal();
     }
   };
 }

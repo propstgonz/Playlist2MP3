@@ -1,7 +1,8 @@
 ---
 import { T } from "../texts.js";
 import { getPath, isObject, text } from "../lib/config.js";
-import { UNITS, humanDuration, splitDuration } from "../lib/format.js";
+import { UNITS, amountLimits, exampleFileName, humanDuration, splitDuration } from "../lib/format.js";
+import { parseDuration } from "../lib/duration.js";
 import ModeChoice from "./ModeChoice.astro";
 
 export type FieldKind = "text" | "number" | "bool" | "select" | "mode" | "duration" | "duration-off" | "timezone";
@@ -67,9 +68,13 @@ const zones = kind === "timezone" ? Intl.supportedValuesOf("timeZone") : [];
 if (kind === "timezone" && asText !== "" && !zones.includes(asText)) {
   zones.unshift(asText);
 }
-const describedBy = `${id}-help ${id}-err`;
+const minMs = typeof min === "string" ? parseDuration(min)?.ms : undefined;
+const maxMs = typeof max === "string" ? parseDuration(max)?.ms : undefined;
+const amountRange = minMs !== undefined && maxMs !== undefined ? amountLimits(minMs, maxMs, duration.unit) : { min: 1, max: undefined };
+const hasExample = path === "defaults.fileName";
+const describedBy = hasExample ? `${id}-help ${id}-example ${id}-err` : `${id}-help ${id}-err`;
 ---
-<div class={pending ? "field pending" : "field"} data-path={path} data-kind={kind}>
+<div class={pending ? "field pending" : "field"} data-path={path} data-kind={kind} data-min-ms={minMs} data-max-ms={maxMs}>
   {kind === "bool" ? (
     <label class="switch" for={id}>
       <input type="checkbox" role="switch" id={id} checked={current === true} aria-describedby={describedBy} />
@@ -111,7 +116,7 @@ const describedBy = `${id}-help ${id}-err`;
         </label>
       )}
       <div class="inline">
-        <input type="number" id={id} data-role="amount" value={duration.amount} inputmode="numeric" min="1" step="1" required disabled={off} aria-describedby={describedBy} />
+        <input type="number" id={id} data-role="amount" value={duration.amount} inputmode="numeric" min={amountRange.min} max={amountRange.max} step="1" required disabled={off} aria-describedby={describedBy} />
         <select data-role="unit" aria-label={`${info.label}: ${S.unitLabel}`} disabled={off}>
           {UNITS.map((unit) => <option value={unit} selected={unit === duration.unit}>{S.units[unit]}</option>)}
         </select>
@@ -119,6 +124,7 @@ const describedBy = `${id}-help ${id}-err`;
     </div>
   )}
 
+  {hasExample && <p class="example" id={`${id}-example`} data-example>{S.example(exampleFileName(asText))}</p>}
   <p class="help" id={`${id}-help`}>{info.help}{hints.length > 0 && <span class="hint"> {hints.join(". ")}.</span>}</p>
   {needsStart && !pending && <p class="note">{S.needsStart}</p>}
   {pending && <p class="note warn">{S.pending(appliedValue === undefined ? undefined : show(appliedValue))}</p>}

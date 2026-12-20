@@ -56,6 +56,7 @@
 }
 
 html {
+  scroll-padding-top: 5rem;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -1138,6 +1139,28 @@ select[aria-invalid="true"] {
   background: var(--accent);
 }
 
+html:has(.savebar) {
+  scroll-padding-bottom: 7rem;
+}
+
+.example {
+  font-size: 0.9rem;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  padding: 0.35rem 0.6rem;
+  border-radius: 8px;
+  background: var(--surface-2);
+  justify-self: start;
+  overflow-wrap: anywhere;
+}
+
+.dry-note {
+  margin-top: 0.4rem;
+}
+
+h2[tabindex="-1"]:focus {
+  box-shadow: none;
+}
+
 .savebar {
   position: sticky;
   bottom: 0.75rem;
@@ -1262,6 +1285,10 @@ body.offline main {
 
   .savebar {
     border-radius: var(--radius);
+  }
+
+  html:has(.savebar) {
+    scroll-padding-bottom: 10rem;
   }
 
   .savebar .actions {
