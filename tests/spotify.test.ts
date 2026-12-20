@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SpotifyClient, EMBED_TRACK_LIST_CAP } from "../src/playlist/spotify.js";
 import { KNOWN_QUERY_HASHES, QueryHashProvider, findHashInSource, lazyChunkUrls } from "../src/playlist/queryHash.js";
+import { NotPublicError } from "../src/playlist/embedPage.js";
 import { NonRetryableError } from "../src/utils/retry.js";
 import { rootLogger } from "../src/utils/logger.js";
 import "./helpers.js";
@@ -515,4 +516,22 @@ test("a complete full list wins over an out of date embed page that still shows 
     assert.equal(result.source, "full");
     assert.equal(result.tracks.length, 1);
   });
+});
+
+test("a playlist that is missing or not public is told apart from a failure", async () => {
+  const page = (pageProps: unknown): typeof fetch =>
+    (async () => new Response(`<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps } })}</script>`)) as typeof fetch;
+  await withFetch(page({ status: 404, title: "Page not found" }), async () => {
+    await assert.rejects(client().getPlaylist("gone"), NotPublicError);
+  });
+  for (const status of [403, 404]) {
+    await withFetch(makeFetch({ revision: () => new Response("", { status }) }).fetch, async () => {
+      await assert.rejects(client().getRevision("gone"), NotPublicError);
+    });
+  }
+  for (const status of [401, 500, 503]) {
+    await withFetch(makeFetch({ revision: () => new Response("", { status }) }).fetch, async () => {
+      await assert.rejects(client().getRevision("p"), (error) => !(error instanceof NotPublicError));
+    });
+  }
 });

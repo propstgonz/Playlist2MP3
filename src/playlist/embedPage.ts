@@ -17,10 +17,18 @@ export interface EmbedSession {
   readonly isAnonymous: boolean;
 }
 
+export class NotPublicError extends NonRetryableError {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "NotPublicError";
+  }
+}
+
 interface EmbedNextData<T> {
   readonly props: {
     readonly pageProps: {
-      readonly state: {
+      readonly status?: number;
+      readonly state?: {
         readonly settings?: { readonly session?: EmbedSession };
         readonly data: { readonly entity: T };
       };
@@ -42,7 +50,7 @@ export async function fetchEmbedPage<T>(
       const response = await fetch(url, { headers: BROWSER_HEADERS, signal: withTimeout(signal, 30_000) });
 
       if (response.status === 404) {
-        throw new NonRetryableError(`Spotify page not found or not public (url: ${url})`);
+        throw new NotPublicError(`Spotify page not found or not public (url: ${url})`);
       }
       if (!response.ok) {
         throw new Error(`Spotify embed page request failed with status ${response.status}`);
@@ -63,9 +71,16 @@ export async function fetchEmbedPage<T>(
         throw new NonRetryableError(`Spotify embed page returned invalid JSON (url: ${url})`);
       }
 
-      const session = parsed.props.pageProps.state.settings?.session;
+      const { state, status } = parsed.props.pageProps;
+      if (state === undefined) {
+        if (status === 404) {
+          throw new NotPublicError(`Spotify page not found or not public (url: ${url})`);
+        }
+        throw new Error(`Spotify embed page carried no data (status ${status ?? "unknown"}, url: ${url})`);
+      }
+      const session = state.settings?.session;
       return {
-        entity: parsed.props.pageProps.state.data.entity,
+        entity: state.data.entity,
         session: session?.accessToken ? session : undefined,
       };
     },
