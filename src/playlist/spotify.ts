@@ -1,11 +1,12 @@
-import type { SpotifyPlaylist, SpotifyTrack } from "../types/index.js";
+import type { PlaylistOrigin, SpotifyPlaylist, SpotifyTrack } from "../types/index.js";
+import type { InspectedPlaylist } from "../web/api.js";
 import { errorMessage, rootLogger, type Logger } from "../utils/logger.js";
 import { abortableSleep } from "../utils/duration.js";
 import { NonRetryableError, withRetry } from "../utils/retry.js";
-import { EMBED_BASE, fetchEmbedPage, type EmbedSession } from "./embedPage.js";
+import { EMBED_BASE, NotPublicError, fetchEmbedPage, type EmbedSession } from "./embedPage.js";
 import { SpotifyClientTokenProvider, type ClientTokenProvider } from "./clientToken.js";
 import { QueryHashProvider } from "./queryHash.js";
-import { pathfinderQuery, spotifyGet, type PathfinderContext } from "./pathfinder.js";
+import { SpotifyStatusError, pathfinderQuery, spotifyGet, type PathfinderContext } from "./pathfinder.js";
 
 export const EMBED_TRACK_LIST_CAP = 100;
 const PAGE_SIZE = 100;
@@ -39,6 +40,7 @@ interface EmbedPlaylistTrackItem {
 }
 
 interface EmbedPlaylistEntity {
+  readonly name?: string;
   readonly trackList: readonly EmbedPlaylistTrackItem[];
   readonly coverArt?: { readonly sources?: readonly PartnerImageSource[] } | null;
   readonly visualIdentity?: { readonly image?: readonly EmbedImage[] } | null;
@@ -71,6 +73,7 @@ interface PartnerTrackData {
 
 interface PartnerPlaylistData {
   readonly playlistV2?: {
+    readonly name?: string;
     readonly revisionId?: string;
     readonly images?: { readonly items?: readonly { readonly sources?: readonly PartnerImageSource[] }[] };
     readonly content?: {
@@ -79,6 +82,9 @@ interface PartnerPlaylistData {
     };
   };
 }
+
+type PartnerPlaylist = NonNullable<PartnerPlaylistData["playlistV2"]>;
+type PartnerPlaylistPage = PartnerPlaylist & { readonly content: NonNullable<PartnerPlaylist["content"]> };
 
 interface PartnerSearchData {
   readonly searchV2?: {
@@ -97,7 +103,13 @@ export interface PlaylistFetchResult extends SpotifyPlaylist {
   readonly source: "full" | "embed";
   readonly coverUrl?: string | undefined;
   readonly revision?: string | undefined;
+  readonly origin?: PlaylistOrigin;
+  readonly degraded?: boolean;
+  readonly name?: string | undefined;
+  readonly isPrivate?: boolean;
 }
+
+export type AccountSessionHealth = "none" | "active" | "failing";
 
 type FullPlaylist = Omit<PlaylistFetchResult, "source">;
 
@@ -106,6 +118,7 @@ export interface PlaylistSource {
   getPlaylist(playlistId: string, signal?: AbortSignal): Promise<PlaylistFetchResult>;
   enrich?(track: SpotifyTrack, signal?: AbortSignal): Promise<SpotifyTrack>;
   findRandomPlaylist?(signal?: AbortSignal): Promise<RandomPlaylist>;
+  accountSession?(): AccountSessionHealth;
 }
 
 export interface SpotifyClientOptions {
@@ -133,7 +146,7 @@ function currentCover(embedUrl: string | undefined, fullUrl: string | undefined)
   return imageId(embedUrl) === imageId(fullUrl) ? embedUrl : fullUrl;
 }
 
-function parseYear(isoString: string | undefined): number | undefined {
+export function parseYear(isoString: string | undefined): number | undefined {
   if (isoString === undefined || isoString === "") {
     return undefined;
   }
@@ -169,6 +182,13 @@ function mapEmbedTracks(entity: EmbedPlaylistEntity): SpotifyPlaylist {
   });
   const tracks = [...seen.values()];
   return { tracks, unavailable, complete: entity.trackList.length < EMBED_TRACK_LIST_CAP };
+}
+
+function embedCover(entity: EmbedPlaylistEntity): string | undefined {
+  return (
+    largestImage(entity.visualIdentity?.image, (i) => i.maxWidth ?? 0, (i) => i.url) ??
+    largestImage(entity.coverArt?.sources, (s) => s.width ?? 0, (s) => s.url)
+  );
 }
 
 function mapPartnerTrack(data: PartnerTrackData, position: number): SpotifyTrack | "unavailable" | undefined {
@@ -241,7 +261,12 @@ export class SpotifyClient implements PlaylistSource {
 
   async getRevision(playlistId: string, signal?: AbortSignal): Promise<string> {
     const url = `${PLAYLIST_SERVICE_URL}/${playlistId}/metadata`;
-    const response = await spotifyGet(this.context(), "playlist revision", url, signal);
+    const response = await spotifyGet(this.context(), "playlist revision", url, signal).catch((error: unknown) => {
+      if (error instanceof SpotifyStatusError && (error.status === 403 || error.status === 404)) {
+        throw new NotPublicError(`The playlist does not exist or is not public (status ${error.status})`, { cause: error });
+      }
+      throw error;
+    });
     const { revision } = (await response.json()) as { readonly revision?: string };
     if (!revision) {
       throw new Error("Spotify returned no playlist revision");
@@ -260,27 +285,62 @@ export class SpotifyClient implements PlaylistSource {
     throw new Error("the playlist kept changing while it was being read");
   }
 
+  private async fetchPage(playlistId: string, offset: number, signal?: AbortSignal): Promise<PartnerPlaylistPage> {
+    const variables = { uri: `spotify:playlist:${playlistId}`, offset, limit: PAGE_SIZE, enableWatchFeedEntrypoint: false };
+    const data = (await withRetry(() => pathfinderQuery(this.context(), "fetchPlaylist", variables, signal), {
+      signal,
+    })) as PartnerPlaylistData | undefined;
+    const playlist = data?.playlistV2;
+    if (playlist?.content === undefined) {
+      throw new NonRetryableError(`Spotify returned no playlist data for ${playlistId}`);
+    }
+    return { ...playlist, content: playlist.content };
+  }
+
+  async inspect(playlistId: string, signal?: AbortSignal): Promise<InspectedPlaylist> {
+    const page = await fetchEmbedPage<EmbedPlaylistEntity>(`${EMBED_BASE}/playlist/${playlistId}`, signal);
+    this.rememberSession(page.session);
+    const embed = {
+      playlistId,
+      name: page.entity.name ?? "",
+      coverUrl: embedCover(page.entity),
+      total: page.entity.trackList.length,
+      unavailable: mapEmbedTracks(page.entity).unavailable,
+      isPrivate: false,
+      origin: "anonymous" as const,
+    };
+    if (embed.total < EMBED_TRACK_LIST_CAP) {
+      return embed;
+    }
+    try {
+      const { content } = await this.fetchPage(playlistId, 0, signal);
+      return { ...embed, total: content.totalCount ?? embed.total };
+    } catch (error) {
+      if (signal?.aborted) {
+        throw error;
+      }
+      this.logger.debug(`The size of playlist ${playlistId} is unknown: ${errorMessage(error)}`);
+      return embed;
+    }
+  }
+
   private async readPages(playlistId: string, signal?: AbortSignal): Promise<FullPlaylist | undefined> {
     const collected = new Map<string, SpotifyTrack>();
     let revision: string | undefined;
+    let name: string | undefined;
     let coverUrl: string | undefined;
     let unavailable = 0;
     let offset = 0;
     let total = 0;
 
     for (;;) {
-      const variables = { uri: `spotify:playlist:${playlistId}`, offset, limit: PAGE_SIZE, enableWatchFeedEntrypoint: false };
-      const data = (await withRetry(() => pathfinderQuery(this.context(), "fetchPlaylist", variables, signal), {
-        signal,
-      })) as PartnerPlaylistData | undefined;
-      const content = data?.playlistV2?.content;
-      if (content === undefined) {
-        throw new NonRetryableError(`Spotify returned no playlist data for ${playlistId}`);
-      }
+      const page = await this.fetchPage(playlistId, offset, signal);
+      const { content } = page;
       if (offset === 0) {
-        revision = data?.playlistV2?.revisionId;
-        coverUrl = largestImage(data?.playlistV2?.images?.items?.[0]?.sources, (s) => s.width ?? 0, (s) => s.url);
-      } else if (data?.playlistV2?.revisionId !== revision) {
+        revision = page.revisionId;
+        name = page.name;
+        coverUrl = largestImage(page.images?.items?.[0]?.sources, (s) => s.width ?? 0, (s) => s.url);
+      } else if (page.revisionId !== revision) {
         return undefined;
       }
       const items = content.items ?? [];
@@ -304,16 +364,15 @@ export class SpotifyClient implements PlaylistSource {
         await abortableSleep(this.pageDelayMs, signal);
       }
     }
-    return { tracks: [...collected.values()], unavailable, complete: offset >= total, revision, coverUrl };
+    return { tracks: [...collected.values()], unavailable, complete: offset >= total, revision, name, coverUrl };
   }
 
   async getPlaylist(playlistId: string, signal?: AbortSignal): Promise<PlaylistFetchResult> {
     const page = await fetchEmbedPage<EmbedPlaylistEntity>(`${EMBED_BASE}/playlist/${playlistId}`, signal);
     this.rememberSession(page.session);
-    const coverUrl =
-      largestImage(page.entity.visualIdentity?.image, (i) => i.maxWidth ?? 0, (i) => i.url) ??
-      largestImage(page.entity.coverArt?.sources, (s) => s.width ?? 0, (s) => s.url);
-    const embed: PlaylistFetchResult = { ...mapEmbedTracks(page.entity), source: "embed", coverUrl };
+    const coverUrl = embedCover(page.entity);
+    const common = { origin: "anonymous", isPrivate: false } as const;
+    const embed: PlaylistFetchResult = { ...mapEmbedTracks(page.entity), ...common, source: "embed", name: page.entity.name, coverUrl };
 
     if (!page.session?.accessToken) {
       this.logger.warn("Spotify exposed no session token; using the embed list (max 100 tracks)");
@@ -328,7 +387,7 @@ export class SpotifyClient implements PlaylistSource {
         );
         return embed;
       }
-      return { ...full, source: "full", coverUrl: currentCover(coverUrl, full.coverUrl) };
+      return { ...full, ...common, source: "full", name: full.name ?? page.entity.name, coverUrl: currentCover(coverUrl, full.coverUrl) };
     } catch (error) {
       if (signal?.aborted) {
         throw error;

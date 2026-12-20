@@ -20,6 +20,16 @@ export interface PathfinderContext extends SessionContext {
   readonly hashes: QueryHashProvider;
 }
 
+export class SpotifyStatusError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "SpotifyStatusError";
+    this.status = status;
+  }
+}
+
 interface PathfinderResponse {
   readonly errors?: readonly { readonly message?: string }[];
   readonly data?: unknown;
@@ -65,7 +75,7 @@ export async function spotifyGet(
 
     if (response.status === 401 || response.status === 403) {
       if (attempt === MAX_ATTEMPTS) {
-        throw new Error(`Spotify rejected the anonymous session (status ${response.status})`);
+        throw new SpotifyStatusError(`Spotify rejected the anonymous session (status ${response.status})`, response.status);
       }
       context.logger.debug(`${label}: status ${response.status}, refreshing tokens`);
       context.clientTokens.invalidate();
@@ -83,7 +93,7 @@ export async function spotifyGet(
       continue;
     }
     if (!response.ok) {
-      throw new Error(`Spotify ${label} request failed with status ${response.status}`);
+      throw new SpotifyStatusError(`Spotify ${label} request failed with status ${response.status}`, response.status);
     }
     return response;
   }
