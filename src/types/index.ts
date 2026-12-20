@@ -10,17 +10,10 @@ export interface PlaylistSettings {
   readonly enabled: boolean;
 }
 
-export type PlaylistOrigin = "anonymous" | "account";
-
 export interface WebSettings {
   readonly enabled: boolean;
   readonly port: number;
   readonly lan: boolean;
-}
-
-export interface SpotifySettings {
-  readonly clientId: string | undefined;
-  readonly watchIntervalMs: number;
 }
 
 export interface MatchingSettings {
@@ -39,7 +32,6 @@ export interface RandomSettings {
 export interface AppConfig {
   readonly musicDir: string | undefined;
   readonly web: WebSettings;
-  readonly spotify: SpotifySettings;
   readonly syncIntervalMs: number;
   readonly watchIntervalMs: number | undefined;
   readonly concurrency: number;
