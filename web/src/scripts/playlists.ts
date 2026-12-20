@@ -312,7 +312,10 @@ export function setupPlaylists(): void {
       }
     };
     if (action === "toggle-pause") {
-      button.disabled = true;
+      if (button.getAttribute("aria-disabled") === "true") {
+        return;
+      }
+      button.setAttribute("aria-disabled", "true");
       save((config) => {
         const entry = findEntry(config, target);
         if (entry === undefined) {
@@ -326,7 +329,7 @@ export function setupPlaylists(): void {
       })
         .catch(report)
         .finally(() => {
-          button.disabled = false;
+          document.getElementById(button.id)?.removeAttribute("aria-disabled");
         });
     } else if (action === "edit") {
       openEdit(target);

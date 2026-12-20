@@ -11,7 +11,7 @@ if (auth.required && !auth.signedIn) {
 <Layout title={T.activity.title} page="actividad">
   <div class="page-head">
     <h1>{T.activity.title}</h1>
-    {state !== undefined && (
+    {state !== undefined && state.status.phase !== "no-music-folder" && (
       <div class="page-actions">
         <button type="button" class="btn primary" id="sync-now" data-action="sync">{T.activity.sync}</button>
       </div>
