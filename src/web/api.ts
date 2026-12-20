@@ -1,3 +1,4 @@
+import type { LoginProblem } from "../account/account.js";
 import type { AccountPlaylist, AccountState } from "../account/types.js";
 import type { ServiceStatus } from "../status/types.js";
 import type { PlaylistOrigin } from "../types/index.js";
@@ -69,6 +70,7 @@ export interface ApiError {
   readonly path?: string;
   readonly removals?: readonly RemovalPreview[];
   readonly retryAfterSec?: number;
+  readonly reason?: LoginProblem;
 }
 
 export interface InspectRequest {

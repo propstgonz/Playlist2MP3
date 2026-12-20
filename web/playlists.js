@@ -6,6 +6,10 @@ import { store } from "./store.js";
 import { reason, T } from "./texts.js";
 
 const P = T.playlists;
+function entriesOf(config) {
+  return Array.isArray(config.playlists) ? config.playlists : [];
+}
+
 const CACHE_KEY = "p2m-playlist-info";
 
 function readCache() {
@@ -63,7 +67,7 @@ function uniqueName(name, taken) {
 }
 
 function entryOf(config, id, name) {
-  return (config.playlists ?? []).find((entry) => playlistIdOf(entry.url) === id && entry.name === name);
+  return entriesOf(config).find((entry) => playlistIdOf(entry.url) === id && entry.name === name);
 }
 
 function canonicalUrl(id) {
@@ -76,7 +80,7 @@ function newEntry(name, id, mode) {
 
 function addEntries(entries) {
   return (config) => {
-    config.playlists = [...(config.playlists ?? []), ...entries];
+    config.playlists = [...entriesOf(config), ...entries];
     return config;
   };
 }
@@ -147,7 +151,7 @@ export function mountPlaylists(root) {
   }
 
   function renderList() {
-    const entries = store.state.config.playlists ?? [];
+    const entries = entriesOf(store.state.config);
     keepFocus(list, () => replace(list, entries.map(row)));
     empty.hidden = entries.length > 0;
     pickButton.hidden = store.state.account.status !== "connected";
@@ -159,7 +163,7 @@ export function mountPlaylists(root) {
       return;
     }
     loadingInfo = true;
-    for (const entry of store.state.config.playlists ?? []) {
+    for (const entry of entriesOf(store.state.config)) {
       const id = playlistIdOf(entry.url);
       if (destroyed || id === undefined || cache[id] !== undefined) {
         continue;
@@ -207,7 +211,7 @@ export function mountPlaylists(root) {
       focusCancel: true,
       run: async () => {
         const outcome = await saveConfig((config) => {
-          config.playlists = (config.playlists ?? []).filter((item) => !(playlistIdOf(item.url) === id && item.name === entry.name));
+          config.playlists = entriesOf(config).filter((item) => !(playlistIdOf(item.url) === id && item.name === entry.name));
           return config;
         });
         if (!outcome.saved) {
@@ -255,11 +259,11 @@ export function mountPlaylists(root) {
   }
 
   function takenNames() {
-    return new Set((store.state.config.playlists ?? []).map((entry) => entry.name.toLowerCase()));
+    return new Set(entriesOf(store.state.config).map((entry) => entry.name.toLowerCase()));
   }
 
   async function pickFromAccount() {
-    const existing = new Map((store.state.config.playlists ?? []).map((entry) => [playlistIdOf(entry.url), entry]));
+    const existing = new Map(entriesOf(store.state.config).map((entry) => [playlistIdOf(entry.url), entry]));
     const chosen = new Map();
     const radios = modeRadios("pick-mode", defaultMode());
     const search = h("input", { id: "pick-search", type: "search", autocomplete: "off", "aria-label": P.pickSearch, placeholder: P.pickSearch });
@@ -377,7 +381,7 @@ export function mountPlaylists(root) {
       if (token !== inspectToken) {
         return;
       }
-      const duplicate = (store.state.config.playlists ?? []).some((entry) => playlistIdOf(entry.url) === data.playlistId);
+      const duplicate = entriesOf(store.state.config).some((entry) => playlistIdOf(entry.url) === data.playlistId);
       inspected = data;
       showResult(
         h(
@@ -450,7 +454,7 @@ export function mountPlaylists(root) {
         folderEdited = false;
         inspected = undefined;
         optionsBox.hidden = true;
-        showResult(h("p", { class: "ok-text", text: P.added(name) }));
+        showResult(h("p", { class: "ok-text", text: store.state.status.phase === "syncing" ? P.addedLater(name) : P.added(name) }));
         link.focus();
       } else {
         addButton.disabled = false;

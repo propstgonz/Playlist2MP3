@@ -92,9 +92,14 @@ export function mountSettings(root) {
   let loadedEtag;
   let saving = false;
 
+  function defaultOf(path) {
+    const inherited = path === "random.mode" ? getPath(store.state.config, "defaults.mode") : undefined;
+    return inherited ?? getPath(store.state.defaults, path);
+  }
+
   function readDisplay(path) {
     const kind = KINDS[path];
-    const raw = getPath(store.state.config, path) ?? getPath(store.state.defaults, path);
+    const raw = getPath(store.state.config, path) ?? defaultOf(path);
     if (kind === "bool") {
       return Boolean(raw);
     }
@@ -126,7 +131,7 @@ export function mountSettings(root) {
     const text = S.fields[path];
     const id = `f-${path.replace(/\./g, "-")}`;
     const kind = KINDS[path];
-    const defaultValue = getPath(store.state.defaults, path);
+    const defaultValue = defaultOf(path);
     const limit = store.state.options?.limits?.[path];
     const parts = [];
     if (defaultValue !== undefined && defaultValue !== "") {
@@ -337,7 +342,8 @@ export function mountSettings(root) {
     if (target?.input) {
       target.error.textContent = `${S.serverError} ${failure.message}`;
       target.input.setAttribute("aria-invalid", "true");
-      target.input.focus();
+      target.input.focus({ preventScroll: true });
+      target.error.scrollIntoView({ block: "center" });
     } else {
       summaryError.textContent = `${S.errorSummary} ${failure.message}`;
       summaryError.scrollIntoView({ block: "nearest" });

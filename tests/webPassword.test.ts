@@ -11,7 +11,7 @@ const LAN = { applied: { musicDir: undefined, port: PORT, lan: true } };
 const storedHash = await hashPassword(PASSWORD);
 
 function lastCode(): string {
-  const code = logLines.map((line) => /one-time code: (\S+)/.exec(line)?.[1]).findLast((found) => found !== undefined);
+  const code = logLines.map((line) => / ERROR .*one-time code: (\S+)/.exec(line)?.[1]).findLast((found) => found !== undefined);
   assert.ok(code !== undefined);
   return code;
 }

@@ -1,4 +1,4 @@
-import type { AppConfig, PlaylistSettings, PlaylistSummary } from "../types/index.js";
+import type { AppConfig, PlaylistSettings, PlaylistSummary, SyncMode } from "../types/index.js";
 import { errorMessage, type Logger } from "../utils/logger.js";
 import { Semaphore } from "../utils/concurrency.js";
 import type { PipelineOps } from "../downloader/pipeline.js";
@@ -13,6 +13,7 @@ export interface CycleDeps {
   readonly tempDir: string;
   readonly logger: Logger;
   readonly reporter?: SyncReporter;
+  readonly wantedMode?: (target: SyncTarget) => SyncMode | undefined;
 }
 
 export interface CycleSummary {

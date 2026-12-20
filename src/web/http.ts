@@ -29,7 +29,7 @@ export class HttpError extends Error {
     readonly status: number,
     readonly code: ApiErrorCode,
     message: string,
-    readonly details: Pick<ApiError, "path" | "removals" | "retryAfterSec"> = {},
+    readonly details: Pick<ApiError, "path" | "removals" | "retryAfterSec" | "reason"> = {},
   ) {
     super(message);
     this.name = "HttpError";

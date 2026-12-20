@@ -26,6 +26,12 @@ test("every mistake that can be made in the settings is explained in Spanish", (
     { random: { name: "" } },
     { playlists: [{ name: "A", url }, { name: "a", url }] },
     { playlists: [{ name: "A", url: "https://example.com" }] },
+    { playlists: {} },
+    { playlists: ["x"] },
+    { playlists: [{ name: "A" }] },
+    { audio: 1 },
+    { musicDir: "C:/a\nb" },
+    [],
   ];
   for (const config of wrong) {
     assert.throws(

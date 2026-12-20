@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import type { ServerResponse } from "node:http";
 import { connect } from "node:net";
 import { mock, test } from "node:test";
+import { LoginError } from "../src/account/account.js";
 import { ConfigError } from "../src/config/schema.js";
 import { PlaylistNotAccessibleError } from "../src/web/deps.js";
 import { EventStream } from "../src/web/events.js";
@@ -11,6 +12,15 @@ import { logLines } from "./helpers.js";
 import { CLIENT_ID, Fakes, HOST, makeStatus, PLAYLIST_ID, withServer } from "./webHelpers.js";
 
 const PLAYLIST_URL = `https://open.spotify.com/playlist/${PLAYLIST_ID}`;
+
+test("asking for a sync reads a hand edit first, and an invalid file does not prevent it", async () => {
+  await withServer(async (web) => {
+    assert.equal((await web.call("POST", "/api/sync")).status, 202);
+    web.fakes.applyError = new Error("broken file");
+    assert.equal((await web.call("POST", "/api/sync")).status, 202);
+    assert.deepEqual([web.fakes.applied, web.fakes.syncs], [2, 2]);
+  });
+});
 
 test("only the local address is accepted as host", async () => {
   await withServer(async (web) => {
@@ -338,7 +348,7 @@ test("the callback redirects to fixed places and never shows its parameters", as
     web.fakes.loginError = new Error("state bad-state-value and code secret-code-value do not match");
     const refused = await web.call("GET", `/callback?${query}`, crossSite);
     assert.equal(refused.status, 302);
-    assert.equal(refused.headers.location, "/#/account?error=login-failed");
+    assert.equal(refused.headers.location, "/#/account?error=failed");
     assert.equal(refused.text, "");
     assert.equal(logLines.some((line) => /secret-code-value|bad-state-value/.test(line)), false);
     web.fakes.loginError = undefined;
@@ -368,9 +378,9 @@ test("a pasted address is only read, and only when it is the callback", async ()
     const accepted = await paste(" http://127.0.0.1:1234/callback?code=c&state=s&error=e ");
     assert.equal(accepted.json["status"], "connected");
     assert.deepEqual(web.fakes.logins, [{ code: "c", state: "s", error: "e" }]);
-    web.fakes.loginError = new Error("no");
+    web.fakes.loginError = new LoginError("no", "not-allowed");
     const failed = await paste("http://127.0.0.1/callback?state=s");
-    assert.deepEqual([failed.status, failed.json["error"]], [400, "login-failed"]);
+    assert.deepEqual([failed.status, failed.json["error"], failed.json["reason"]], [400, "login-failed", "not-allowed"]);
   });
 });
 

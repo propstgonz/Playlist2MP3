@@ -151,7 +151,7 @@ export class WebAuth {
   private issueCode(): void {
     const code = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
     this.setupCode = code;
-    this.log.warn(`The web has no password yet. Create it with this one-time code: ${code.slice(0, 4)}-${code.slice(4)}`);
+    this.log.error(`The web has no password yet. Create it with this one-time code: ${code.slice(0, 4)}-${code.slice(4)}`);
   }
 
   private openSession(request: IncomingMessage, passwordHash: string): string[] {

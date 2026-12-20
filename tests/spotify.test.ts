@@ -298,6 +298,7 @@ test("leaves out unplayable tracks, non-track items and duplicates", async () =>
     const result = await client().getPlaylist("p");
     assert.equal(result.tracks.length, 1);
     assert.equal(result.unavailable, 1);
+    assert.deepEqual(result.unavailableIds, [(partnerTrack(2) as { itemV2: { data: { uri: string } } }).itemV2.data.uri.split(":")[2]]);
   });
 });
 
