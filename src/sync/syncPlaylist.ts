@@ -82,13 +82,20 @@ export async function syncPlaylist(
         (fetched.unavailable > 0 ? `, ${fetched.unavailable} unavailable on Spotify (not downloaded)` : "") +
         (fetched.source === "embed" ? " [embed list]" : ""),
     );
-    if (!fetched.complete) {
+    const complete = fetched.complete || tracks.length < fetched.tracks.length;
+    if (!complete) {
       logger.warn("The track list may be incomplete (embed list capped at 100). Nothing will be removed this cycle.");
     }
 
-    const loaded = exists ? await loadManifest(dir, !dryRun) : { tracks: new Map<string, string>(), status: "missing" as const };
+    const loaded = exists
+      ? await loadManifest(dir, !dryRun)
+      : { tracks: new Map<string, string>(), album: undefined, status: "missing" as const };
     if (loaded.status === "corrupt") {
-      logger.warn("The folder index was unreadable; it was set aside and is being rebuilt from the files on disk");
+      logger.warn(
+        dryRun
+          ? "The folder index is unreadable; it would be set aside and rebuilt from the files on disk"
+          : "The folder index was unreadable; it was set aside and is being rebuilt from the files on disk",
+      );
     }
     const diskFiles = exists ? await listMp3Files(dir) : [];
 
@@ -97,7 +104,7 @@ export async function syncPlaylist(
       manifest: loaded.tracks,
       diskFiles,
       mode: target.mode,
-      complete: fetched.complete,
+      complete,
       fileNameTemplate: config.fileName,
     });
     for (const action of plan.actions) {
@@ -112,13 +119,16 @@ export async function syncPlaylist(
     const removals = plan.actions.flatMap((a) => (a.kind === "remove" ? [a] : []));
     const adopted = plan.actions.filter((a) => a.kind === "keep" && a.adopted).length;
     const unchanged = plan.actions.filter((a) => a.kind === "keep").length;
+    const albumCurrent = loaded.album === target.name;
+    const adoptedFiles = plan.actions.flatMap((a) => (a.kind === "keep" && a.adopted ? [a.file] : []));
 
     if (dryRun) {
       for (const action of [...downloads, ...renames, ...removals]) {
         logger.info(`[dry run] would ${describeAction(action)}`);
       }
+      const retags = albumCurrent ? adoptedFiles.length : plan.manifest.size;
       logger.info(
-        `[dry run] ${downloads.length} to download, ${renames.length} to rename, ${removals.length} to remove, ${unchanged} unchanged (${adopted} adopted)`,
+        `[dry run] ${downloads.length} to download, ${renames.length} to rename, ${removals.length} to remove, ${unchanged} unchanged (${adopted} adopted), ${retags} to set album "${target.name}"`,
       );
       return {
         name: target.name,
@@ -134,9 +144,10 @@ export async function syncPlaylist(
     }
 
     const manifest = new Map(plan.manifest);
+    let albumMarker = loaded.album;
     let saving: Promise<unknown> = Promise.resolve();
     const persist = (): Promise<unknown> => {
-      saving = saving.then(() => writeIfChanged(manifestPath(dir), serializeManifest(manifest)));
+      saving = saving.then(() => writeIfChanged(manifestPath(dir), serializeManifest(manifest, albumMarker)));
       return saving;
     };
 
@@ -157,6 +168,20 @@ export async function syncPlaylist(
     if (adopted > 0) {
       logger.info(`Adopted ${adopted} existing files into the folder index`);
     }
+    const retags = albumCurrent ? adoptedFiles : [...manifest.values()];
+    let retagFailures = 0;
+    for (const file of retags) {
+      try {
+        await deps.ops.setAlbum(fileInDir(dir, file), target.name);
+      } catch (error) {
+        retagFailures += 1;
+        logger.warn(`Could not set album tag on "${file}": ${errorMessage(error)}`);
+      }
+    }
+    if (retags.length > 0) {
+      logger.info(`Album tag set to "${target.name}" on ${retags.length - retagFailures} files`);
+    }
+    albumMarker = retagFailures === 0 ? target.name : undefined;
     await persist();
 
     logger.info(`${downloads.length} new tracks to download`);
@@ -170,6 +195,7 @@ export async function syncPlaylist(
           action.track,
           fileInDir(dir, action.file),
           {
+            album: target.name,
             tempDir: deps.tempDir,
             audioQuality: config.audioQuality,
             matching: config.matching,

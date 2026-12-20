@@ -1,8 +1,11 @@
+import { readFile } from "node:fs/promises";
 import NodeID3 from "node-id3";
 import type { SpotifyTrack } from "../types/index.js";
 import { errorMessage, type Logger } from "../utils/logger.js";
+import { writeFileAtomic } from "../filesystem/files.js";
 
 const COVER_TIMEOUT_MS = 15_000;
+export const ALBUM_ARTIST = "Various Artists";
 
 export class TaggingError extends Error {
   constructor(message: string) {
@@ -25,16 +28,29 @@ async function fetchCover(url: string, logger: Logger): Promise<Buffer | undefin
   }
 }
 
-export async function tagMp3(filePath: string, track: SpotifyTrack, logger: Logger): Promise<void> {
+export async function setAlbum(filePath: string, album: string): Promise<void> {
+  let updated: Buffer;
+  try {
+    updated = await NodeID3.Promise.update({ album, performerInfo: ALBUM_ARTIST }, await readFile(filePath));
+  } catch (error) {
+    throw new TaggingError(`Could not update ID3 tags: ${errorMessage(error)}`);
+  }
+  await writeFileAtomic(filePath, updated);
+}
+
+export async function tagMp3(filePath: string, track: SpotifyTrack, album: string, logger: Logger): Promise<void> {
   const cover = track.coverUrl ? await fetchCover(track.coverUrl, logger) : undefined;
   const tags: NodeID3.Tags = {
     title: track.title,
     artist: track.artists.join(", "),
-    performerInfo: track.artists[0],
+    performerInfo: ALBUM_ARTIST,
+    album,
     trackNumber: String(track.position),
-    ...(track.album !== undefined ? { album: track.album } : {}),
     ...(track.releaseYear !== undefined ? { year: String(track.releaseYear) } : {}),
-    userDefinedText: [{ description: "SPOTIFY_TRACK_ID", value: track.id }],
+    userDefinedText: [
+      { description: "SPOTIFY_TRACK_ID", value: track.id },
+      ...(track.album !== undefined ? [{ description: "SPOTIFY_ALBUM", value: track.album }] : []),
+    ],
     ...(cover
       ? {
           image: {
