@@ -6,6 +6,7 @@ import { configureLogger, errorMessage, rootLogger } from "./utils/logger.js";
 import { abortableSleep } from "./utils/duration.js";
 import { SpotifyClient } from "./playlist/spotify.js";
 import { createPipelineOps } from "./downloader/pipeline.js";
+import { UPDATE_INTERVAL_MS, updateYtDlp } from "./downloader/updater.js";
 import { describeCycle, runCycle } from "./sync/cycle.js";
 
 function applyLogging(config: AppConfig): void {
@@ -81,11 +82,19 @@ async function main(): Promise<void> {
   };
 
   let first = true;
+  let lastUpdateAt = Number.NEGATIVE_INFINITY;
   while (!controller.signal.aborted) {
     if (!first) {
       config = await reloadConfig(paths.configFile, config);
     }
     first = false;
+    if (!config.dryRun && Date.now() - lastUpdateAt >= UPDATE_INTERVAL_MS) {
+      lastUpdateAt = Date.now();
+      await updateYtDlp(rootLogger.child("yt-dlp"), controller.signal);
+      if (controller.signal.aborted) {
+        break;
+      }
+    }
     try {
       const summary = await runCycle(config, deps, controller.signal);
       rootLogger.info(describeCycle(summary, config.dryRun));

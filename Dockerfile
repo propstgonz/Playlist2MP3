@@ -12,14 +12,13 @@ RUN npm run build
 
 FROM node:22-alpine AS runtime
 
-ARG YTDLP_VERSION=2026.08.19
-
-RUN apk add --no-cache ffmpeg python3 py3-pip su-exec \
-    && pip install --no-cache-dir --break-system-packages "yt-dlp[default]==${YTDLP_VERSION}" \
-    && apk del py3-pip
+RUN apk add --no-cache ffmpeg python3 su-exec \
+    && python3 -m venv /opt/yt-dlp \
+    && /opt/yt-dlp/bin/pip install --no-cache-dir --disable-pip-version-check "yt-dlp[default]"
 
 WORKDIR /app
 ENV NODE_ENV=production \
+    PATH=/opt/yt-dlp/bin:$PATH \
     HOME=/tmp/playlist2mp3/home \
     XDG_CACHE_HOME=/tmp/playlist2mp3/cache
 
