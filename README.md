@@ -105,9 +105,9 @@ Older versions kept the music folder in a `.env` file and had no web page. To up
 1. Get the new version (`git pull`, or download the ZIP and copy your `config` folder and `.env` into it).
 2. Run `start.cmd` or `./start.sh`.
 
-The start file reads the music folder from your `.env`, saves it as `musicDir` in `config/config.json`, and keeps a copy of the old file as `.env.bak` (`.env.bak.2` and so on if one exists). If `.env` had other lines, they stay in `.env`. Because the folder is the same, the songs already there are recognized and **not downloaded again**. If your `.env` used a variable such as `${HOME}`, the script asks you to write the full path in `musicDir` instead.
+The start file reads the music folder from your `.env`, saves it as `musicDir` in `config/config.json`, and deletes `.env`: from then on everything is in `config/config.json`, and the panel edits that file. If `.env` had other lines that are not from this program, only `MUSIC_HOST_DIR` is removed and the rest stays. Because the folder is the same, the songs already there are recognized and **not downloaded again**. If your `.env` used a variable such as `${HOME}`, the start file stops and asks you to write the full path in `musicDir` instead.
 
-**Going back to the old version:** get the old version again (`git checkout <old version>`), delete `docker-compose.override.yml`, rename `.env.bak` to `.env`, and remove the `musicDir` and `web` keys, and any `enabled` inside `playlists`, from `config/config.json` (the old version rejects keys it doesn't know). Then run `docker compose up -d --build`.
+**Going back to the old version:** get the old version again (`git checkout <old version>`), delete `docker-compose.override.yml`, create a `.env` file with the line `MUSIC_HOST_DIR=<your music folder>` (the value of `musicDir`), and remove the `musicDir` and `web` keys, and any `enabled` inside `playlists`, from `config/config.json` (the old version rejects keys it doesn't know). Then run `docker compose up -d --build`.
 
 ## Reference
 
