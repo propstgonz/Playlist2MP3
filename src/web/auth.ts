@@ -82,7 +82,7 @@ export class WebAuth {
     }
     const session = this.sessionOf(request);
     if (session === undefined) {
-      this.redeemCode(request, code);
+      await this.redeemCode(request, code);
     }
     let passwordHash: string;
     try {
@@ -106,6 +106,9 @@ export class WebAuth {
   async login(request: IncomingMessage, password: string): Promise<string[]> {
     const passwordHash = (await this.passwords.read())?.passwordHash;
     if (passwordHash === undefined) {
+      if (this.setupCode === undefined) {
+        this.issueCode();
+      }
       throw new HttpError(401, "sign-in", "There is no password yet. Create it with the code shown in the logs.");
     }
     const device = knownDevice(request, passwordHash);
@@ -134,9 +137,13 @@ export class WebAuth {
     return [{ key: `address ${request.socket.remoteAddress ?? ""}`, ...SINGLE_LIMIT }, GLOBAL_LIMIT];
   }
 
-  private redeemCode(request: IncomingMessage, code: string): void {
+  private async redeemCode(request: IncomingMessage, code: string): Promise<void> {
     if (this.setupCode === undefined) {
-      throw new HttpError(401, "sign-in", "Sign in to change the password");
+      if (await this.hasPassword()) {
+        throw new HttpError(401, "sign-in", "Sign in to change the password");
+      }
+      this.issueCode();
+      throw new HttpError(401, "sign-in", "There is no password yet. Create it with the new code shown in the logs.");
     }
     const limits = this.sharedLimits(request);
     this.limiter.take(limits);

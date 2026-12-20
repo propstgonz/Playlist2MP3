@@ -163,6 +163,32 @@ test("the first password needs the code of the logs, which works once", async ()
   }, LAN);
 });
 
+test("a password lost while running can be created again with a new code of the logs", async () => {
+  const fakes = withPassword();
+  await withServer(
+    async (web) => {
+      fakes.passwordHash = undefined;
+      const before = logLines.length;
+      const login = await web.call("POST", "/api/auth/login", { body: { password: PASSWORD } });
+      assert.deepEqual([login.status, login.json["error"]], [401, "sign-in"]);
+      const code = lastCode();
+      assert.ok(logLines.slice(before).some((line) => line.includes(code)));
+      const again = await web.call("POST", "/api/auth/login", { body: { password: PASSWORD } });
+      assert.equal(again.status, 401);
+      assert.equal(lastCode(), code);
+      const setup = await web.call("POST", "/api/auth/setup", { body: { code, password: "new password" } });
+      assert.equal(setup.status, 204);
+      fakes.passwordHash = undefined;
+      const blind = await web.call("POST", "/api/auth/setup", { body: { code: "0000-0000", password: "other password" } });
+      assert.deepEqual([blind.status, blind.json["error"]], [401, "sign-in"]);
+      assert.notEqual(lastCode(), code);
+      const second = await web.call("POST", "/api/auth/setup", { body: { code: lastCode(), password: "other password" } });
+      assert.equal(second.status, 204);
+    },
+    { ...LAN, fakes },
+  );
+});
+
 test("every start has a new code, and a failed save gives another one", async () => {
   await withServer(async () => undefined, LAN);
   const previous = lastCode();
