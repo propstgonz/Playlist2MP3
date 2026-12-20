@@ -1,0 +1,13 @@
+---
+import { formatTime, type TimeStyle } from "../lib/format.js";
+import { text } from "../lib/config.js";
+
+interface Props {
+  ms: number;
+  style?: TimeStyle;
+}
+
+const { ms, style = "rel" } = Astro.props;
+const zone = text(Astro.locals.panel.state?.config["timezone"]);
+---
+<time datetime={new Date(ms).toISOString()} data-t={ms} data-style={style}>{formatTime(ms, style, zone)}</time>
