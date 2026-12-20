@@ -22,7 +22,7 @@ const state: { level: LogLevel; format: Intl.DateTimeFormat; sink: LogSink } = {
 
 function buildFormat(timezone: string | undefined): Intl.DateTimeFormat {
   return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: timezone,
+    timeZone: timezone ?? "UTC",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",

@@ -50,7 +50,7 @@ export async function runWithSemaphore<T>(
   task: (item: T, index: number) => Promise<void>,
   signal?: AbortSignal,
 ): Promise<void> {
-  await Promise.all(
+  const results = await Promise.allSettled(
     items.map(async (item, index) => {
       const release = await semaphore.acquire(signal);
       try {
@@ -60,4 +60,8 @@ export async function runWithSemaphore<T>(
       }
     }),
   );
+  const failure = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+  if (failure !== undefined) {
+    throw failure.reason;
+  }
 }

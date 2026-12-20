@@ -15,7 +15,7 @@ const WINDOWS_RESERVED_NAMES = new Set([
   ...Array.from({ length: 9 }, (_, i) => `COM${i + 1}`),
   ...Array.from({ length: 9 }, (_, i) => `LPT${i + 1}`),
 ]);
-const MAX_SEGMENT_LENGTH = 200;
+const MAX_SEGMENT_BYTES = 200;
 
 export const FILE_NAME_PLACEHOLDERS: readonly string[] = ["artists", "artist", "title", "album", "year"];
 
@@ -33,13 +33,20 @@ export function sanitizeSegment(raw: string): string {
   sanitized = sanitized.replace(/\s+/g, " ").trim();
   sanitized = sanitized.replace(TRAILING_DOTS_SPACES, "");
 
-  if (sanitized.length > MAX_SEGMENT_LENGTH) {
-    sanitized = sanitized.slice(0, MAX_SEGMENT_LENGTH).trim();
+  if (Buffer.byteLength(sanitized) > MAX_SEGMENT_BYTES) {
+    let cut = "";
+    for (const char of sanitized) {
+      if (Buffer.byteLength(cut + char) > MAX_SEGMENT_BYTES) {
+        break;
+      }
+      cut += char;
+    }
+    sanitized = cut.replace(TRAILING_DOTS_SPACES, "");
   }
   if (sanitized === "" || sanitized === "." || sanitized === "..") {
     sanitized = "untitled";
   }
-  if (WINDOWS_RESERVED_NAMES.has(sanitized.toUpperCase())) {
+  if (WINDOWS_RESERVED_NAMES.has((sanitized.split(".")[0] ?? "").trimEnd().toUpperCase())) {
     sanitized = `_${sanitized}`;
   }
   return sanitized;
@@ -81,5 +88,8 @@ export function playlistDir(musicDir: string, playlistName: string): string {
 }
 
 export function fileInDir(dir: string, fileName: string): string {
-  return assertContained(dir, join(dir, sanitizeSegment(fileName)));
+  if (fileName === "" || fileName === "." || fileName === ".." || /[/\\]/.test(fileName)) {
+    throw new PathSecurityError(`Invalid file name "${fileName}"`);
+  }
+  return assertContained(dir, join(dir, fileName));
 }

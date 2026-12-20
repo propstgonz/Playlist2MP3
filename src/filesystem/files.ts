@@ -1,5 +1,5 @@
 import { copyFile, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 
 function hasCode(error: unknown, code: string): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === code;
@@ -73,6 +73,9 @@ export async function renameNoOverwrite(from: string, to: string): Promise<boole
     return false;
   }
   if (caseOnly) {
+    if ((await readdir(dirname(to))).includes(basename(to))) {
+      return false;
+    }
     const bridge = `${from}.renaming`;
     await rename(from, bridge);
     await rename(bridge, to);
@@ -82,10 +85,15 @@ export async function renameNoOverwrite(from: string, to: string): Promise<boole
   return true;
 }
 
-export async function writeFileAtomic(path: string, content: string): Promise<void> {
+export async function writeFileAtomic(path: string, content: string | Uint8Array): Promise<void> {
   const temp = `${path}.tmp`;
-  await writeFile(temp, content, "utf8");
-  await rename(temp, path);
+  try {
+    await writeFile(temp, content);
+    await rename(temp, path);
+  } catch (error) {
+    await removeIfExists(temp);
+    throw error;
+  }
 }
 
 export async function writeIfChanged(path: string, content: string): Promise<boolean> {

@@ -23,7 +23,8 @@ test("neutralises path traversal, separators, control characters and reserved na
 test("playlist folders always stay inside the music directory", () => {
   const root = join(tmpdir(), "music-root");
   assert.equal(playlistDir(root, "../../outside").startsWith(resolve(root)), true);
-  assert.equal(fileInDir(playlistDir(root, "Rock"), "../escape.mp3").startsWith(resolve(root)), true);
+  assert.throws(() => fileInDir(playlistDir(root, "Rock"), "../escape.mp3"));
+  assert.throws(() => fileInDir(playlistDir(root, "Rock"), ".."));
 });
 
 test("renders file names from the template", () => {
@@ -81,5 +82,33 @@ test("an empty directory has no index and no files", async () => {
   await withTempDir(async (dir) => {
     await mkdir(join(dir, "sub"));
     assert.equal((await loadManifest(join(dir, "sub"), true)).tracks.size, 0);
+  });
+});
+
+test("long names are cut to 200 UTF-8 bytes without splitting characters or leaving a trailing dot", () => {
+  for (const raw of ["é".repeat(150), "😀".repeat(120), `${"a".repeat(199)}. b`]) {
+    const cut = sanitizeSegment(raw);
+    assert.equal(Buffer.byteLength(cut) <= 200, true);
+    assert.equal(Buffer.from(cut).toString(), cut);
+    assert.equal(cut.endsWith("."), false);
+  }
+});
+
+test("Windows reserved device names are neutralised even when followed by an extension", () => {
+  assert.equal(sanitizeSegment("nul.txt"), "_nul.txt");
+  assert.equal(renderFileName("{title}", makeTrack("t1", "Aux. Cord")), "_Aux. Cord.mp3");
+});
+
+test("a case-only rename never overwrites a distinct file on a case-sensitive disk", async (t) => {
+  await withTempDir(async (dir) => {
+    await writeFile(join(dir, "song.mp3"), "indexed");
+    if (await fileExists(join(dir, "SONG.mp3"))) {
+      t.skip("case-insensitive filesystem");
+      return;
+    }
+    await writeFile(join(dir, "Song.mp3"), "mine");
+    assert.equal(await renameNoOverwrite(join(dir, "song.mp3"), join(dir, "Song.mp3")), false);
+    assert.equal(await readFile(join(dir, "Song.mp3"), "utf8"), "mine");
+    assert.equal(await readFile(join(dir, "song.mp3"), "utf8"), "indexed");
   });
 });
