@@ -19,7 +19,7 @@ docker compose up -d || goto fail_compose
 
 echo.
 echo Playlist2MP3 en marcha.
-if exist "config\.web-url" for /f "usebackq delims=" %%u in ("config\.web-url") do echo Configuracion: %%u
+for /f "tokens=2 delims=:" %%p in ('docker compose port playlist2mp3 8006 2^>nul') do echo Configuracion: http://127.0.0.1:%%p
 set "RC=0"
 goto end
 

@@ -27,5 +27,6 @@ docker compose build || fail "No se pudo construir el servicio."
 docker compose up -d || fail "No se pudo arrancar el servicio."
 
 echo "Playlist2MP3 en marcha."
-[ -f config/.web-url ] && { printf 'Configuracion: '; head -n 1 config/.web-url; }
+PORT=$(docker compose port playlist2mp3 8006 2>/dev/null | head -n 1)
+[ -n "$PORT" ] && echo "Configuracion: http://127.0.0.1:${PORT##*:}"
 exit 0
