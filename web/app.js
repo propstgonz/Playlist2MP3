@@ -221,14 +221,21 @@ window.addEventListener("beforeunload", (event) => {
 });
 subscribe(render);
 
-loadState().catch((failure) => {
-  replace(
-    root,
-    h(
-      "div",
-      { class: "boot" },
-      h("p", { role: "alert", text: failure.message || T.loadFailed }),
-      h("button", { type: "button", class: "btn primary", text: T.retry, onclick: () => location.reload() }),
-    ),
-  );
-});
+function boot() {
+  loadState().catch((failure) => {
+    replace(
+      root,
+      h(
+        "div",
+        { class: "boot" },
+        h("p", { role: "alert", text: T.loadFailed }),
+        h("p", { text: failure.message }),
+        h("p", { class: "meta", text: T.bootRetry }),
+        h("button", { type: "button", class: "btn primary", text: T.retry, onclick: () => location.reload() }),
+      ),
+    );
+    setTimeout(boot, 5000);
+  });
+}
+
+boot();

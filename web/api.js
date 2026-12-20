@@ -41,7 +41,7 @@ export async function request(method, path, body) {
   if (!response.ok) {
     const failure = new ApiFailure(response.status, {
       error: data?.error ?? "internal",
-      message: data?.message ?? T.errors.unknown,
+      message: T.errors.codes[data?.error] ?? data?.message ?? T.errors.unknown,
       path: data?.path,
       removals: data?.removals,
       retryAfterSec: data?.retryAfterSec,

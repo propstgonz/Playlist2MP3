@@ -18,6 +18,20 @@ export const T = {
   errors: {
     network: "No se puede contactar con Playlist2MP3. Comprueba que el servicio está en marcha.",
     unknown: "Ha ocurrido un error inesperado.",
+    codes: {
+      conflict: "El archivo de configuración cambió mientras tanto.",
+      "sign-in": "Tienes que iniciar sesión.",
+      "wrong-password": "Contraseña o código incorrecto.",
+      "too-many-attempts": "Demasiados intentos. Espera un poco.",
+      "not-found": "No se ha encontrado lo que buscabas.",
+      "not-accessible": "No se puede leer esa playlist.",
+      "account-needed": "Hace falta conectar tu cuenta de Spotify.",
+      "login-failed": "No se ha podido iniciar sesión con Spotify. Comprueba la dirección y vuelve a intentarlo.",
+      "spotify-unavailable": "Spotify no responde ahora mismo. Inténtalo de nuevo en un rato.",
+      "bad-request": "La petición no es válida.",
+      internal: "Error interno de Playlist2MP3. Mira el registro con docker compose logs.",
+    },
+    bootRetry: "Se volverá a intentar solo cada pocos segundos.",
   },
   banners: {
     offline: "Sin conexión con Playlist2MP3. Se reintentará solo; lo que ves puede no estar actualizado.",
@@ -111,6 +125,7 @@ export const T = {
     title: "Ajustes",
     intro: "Estos son todos los ajustes de config.json. Solo se guarda lo que cambies.",
     default: "Por defecto",
+    between: (min, max) => `Entre ${min} y ${max}`,
     defaultNone: "sin valor",
     on: "activado",
     off: "desactivado",

@@ -80,11 +80,11 @@ function allZones() {
 }
 
 export function mountSettings(root) {
-  const form = h("form", { class: "settings", novalidate: true });
+  const form = h("form", { class: "settings", id: "settings-form", novalidate: true });
   const status = h("p", { class: "save-status", role: "status" });
   const summaryError = h("p", { class: "error", role: "alert" });
   const notice = h("div", { class: "banner warn", hidden: true });
-  const saveButton = h("button", { type: "submit", class: "btn primary", text: S.save });
+  const saveButton = h("button", { type: "submit", form: "settings-form", class: "btn primary", text: S.save });
   const discardButton = h("button", { type: "button", class: "btn", text: S.discard });
   const controls = new Map();
   let values = {};
@@ -130,14 +130,14 @@ export function mountSettings(root) {
     const limit = store.state.options?.limits?.[path];
     const parts = [];
     if (defaultValue !== undefined && defaultValue !== "") {
-      parts.push(`${S.default}: ${kind === "bool" ? (defaultValue ? S.on : S.off) : kind.startsWith("duration") ? humanDuration(defaultValue) : kind === "mode" ? T.modes[defaultValue] ?? defaultValue : defaultValue}`);
+      parts.push(`${S.default}: ${kind === "bool" ? (defaultValue ? S.on : S.off) : kind.startsWith("duration") ? humanDuration(defaultValue)   : kind === "mode" ? T.modes[defaultValue] ?? defaultValue : path === "audio.quality" ? S.options["audio.quality"][defaultValue] ?? defaultValue : defaultValue}`);
     } else if (kind !== "bool" && kind !== "duration" && kind !== "duration-off") {
       parts.push(`${S.default}: ${S.defaultNone}`);
     }
     if (limit && typeof limit.min === "number") {
-      parts.push(`${limit.min} - ${limit.max}`);
+      parts.push(S.between(limit.min, limit.max));
     } else if (limit) {
-      parts.push(`${humanDuration(limit.min)} - ${humanDuration(limit.max)}`);
+      parts.push(S.between(humanDuration(limit.min), humanDuration(limit.max)));
     }
     const error = h("p", { class: "error", id: `${id}-err`, role: "alert" });
     const help = h("p", { class: "help", id: `${id}-help`, text: text.help });
