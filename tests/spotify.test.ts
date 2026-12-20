@@ -362,11 +362,12 @@ test("a private or missing playlist fails without retrying", async () => {
   });
 });
 
-test("inspecting reads the name, cover and size, asking the full list only past the embed cap", async () => {
+test("inspecting counts songs the way the sync does, and falls back to the embed page", async () => {
   const cover = { visualIdentity: { image: [{ url: "https://image-cdn-ak.spotifycdn.com/image/big", maxWidth: 640 }] } };
   const small = makeFetch({
-    embedTracks: [embedItem(1), embedItem(2, { title: "", isPlayable: false })],
+    embedTracks: [embedItem(1), embedItem(2, { isPlayable: false })],
     embedEntity: { name: "Mix", ...cover },
+    pathfinder: () => new Response(partnerPage([partnerTrack(1), partnerTrack(2)], 2), { status: 200 }),
   });
   await withFetch(small.fetch, async () => {
     assert.deepEqual(await client().inspect("p"), {
@@ -374,20 +375,24 @@ test("inspecting reads the name, cover and size, asking the full list only past 
       name: "Mix",
       coverUrl: "https://image-cdn-ak.spotifycdn.com/image/big",
       total: 2,
-      unavailable: 1,
+      unavailable: 0,
     });
   });
-  assert.equal(small.calls.filter((u) => u.startsWith(PATHFINDER_PREFIX)).length, 0);
+  assert.equal(small.calls.filter((u) => u.startsWith(PATHFINDER_PREFIX)).length, 1);
   const large = makeFetch({
     embedTracks: Array.from({ length: EMBED_TRACK_LIST_CAP }, (_, i) => embedItem(i)),
-    pathfinder: () => new Response(partnerPage([partnerTrack(0)], 321), { status: 200 }),
+    pathfinder: () => new Response(partnerPage([partnerTrack(0), partnerTrack(1, { playability: { playable: false } })], 321), { status: 200 }),
   });
   await withFetch(large.fetch, async () => {
-    assert.equal((await client().inspect("p")).total, 321);
+    const inspected = await client().inspect("p");
+    assert.deepEqual([inspected.total, inspected.unavailable], [320, 1]);
   });
-  await withFetch(makeFetch({ embedTracks: Array.from({ length: EMBED_TRACK_LIST_CAP }, (_, i) => embedItem(i)) }).fetch, async () => {
-    assert.equal((await client().inspect("p")).total, EMBED_TRACK_LIST_CAP);
+  const down = makeFetch({ embedTracks: [embedItem(1), embedItem(2, { title: "", isPlayable: false })] });
+  await withFetch(down.fetch, async () => {
+    const inspected = await client().inspect("p");
+    assert.deepEqual([inspected.total, inspected.unavailable], [2, 1]);
   });
+  assert.equal(down.calls.filter((u) => u.startsWith(PATHFINDER_PREFIX)).length, 1);
   await withFetch(makeFetch({ embedStatus: 404 }).fetch, async () => {
     await assert.rejects(client().inspect("p"), NotPublicError);
   });
