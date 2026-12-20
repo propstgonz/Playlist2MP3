@@ -1,5 +1,4 @@
-import { constants } from "node:fs";
-import { chown, copyFile, mkdir, readdir, stat } from "node:fs/promises";
+import { chown, mkdir, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
@@ -106,16 +105,9 @@ async function assertOverrideIsOurs(projectDir: string): Promise<void> {
   }
 }
 
-async function retireEnvFile(projectDir: string, rest: string | undefined): Promise<string> {
+async function retireEnvFile(projectDir: string, rest: string | undefined): Promise<void> {
   const path = join(projectDir, ".env");
-  const present = await readdir(projectDir);
-  let backup = ".env.bak";
-  for (let copy = 2; present.includes(backup); copy += 1) {
-    backup = `.env.bak.${copy}`;
-  }
-  await copyFile(path, join(projectDir, backup), constants.COPYFILE_EXCL);
   await (rest === undefined ? removeIfExists(path) : writeFileAtomic(path, rest));
-  return backup;
 }
 
 async function giveToOwner(projectDir: string, names: readonly string[], io: SetupIo): Promise<void> {
@@ -170,9 +162,13 @@ export async function prepare(projectDir: string, io: SetupIo): Promise<AppConfi
     if (usable !== undefined) {
       io.say(`Tu .env decía ${env.folder}. Se usa la carpeta de config/config.json: ${musicDir}`);
     }
-    const backup = await retireEnvFile(projectDir, env.rest);
-    created.push(backup, ...(env.rest === undefined ? [] : [".env"]));
-    io.say(`El archivo .env ya no hace falta. Queda una copia en ${backup}.`);
+    await retireEnvFile(projectDir, env.rest);
+    if (env.rest === undefined) {
+      io.say("El archivo .env ya no hace falta y se ha borrado: todo está en config/config.json.");
+    } else {
+      created.push(".env");
+      io.say("MUSIC_HOST_DIR ya está en config/config.json y se ha quitado de .env. El resto de .env no es de este programa y se queda.");
+    }
   }
   await writeIfChanged(join(projectDir, OVERRIDE_FILE), buildOverride(config, musicDir));
   await giveToOwner(projectDir, created, io);
