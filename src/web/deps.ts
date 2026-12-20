@@ -11,7 +11,7 @@ export class PlaylistNotAccessibleError extends Error {
 }
 
 export interface ConfigAccess {
-  read(): Promise<{ readonly raw: JsonObject; readonly etag: string }>;
+  read(): Promise<{ readonly raw: JsonObject; readonly etag: string; readonly damaged?: "last-good" | "empty" }>;
   write(raw: JsonObject, etag: string): Promise<string>;
 }
 

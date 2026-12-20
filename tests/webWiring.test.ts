@@ -124,3 +124,31 @@ test("the page renderer is loaded from the build, and a missing build is explain
     assert.equal(typeof (await loadPages(built, rootLogger.child("web"))), "function");
   });
 });
+
+test("a config.json broken by hand keeps the panel open and only a known good one is saved over it", async () => {
+  await withRealStores(false, async (web, dir) => {
+    const file = join(dir, "config.json");
+    const broken = '{ "playlists": [ ], }';
+    await writeFile(file, broken);
+    const blind = await web.call("GET", "/api/state");
+    assert.equal(blind.status, 200);
+    assert.deepEqual(blind.json["config"], {});
+    assert.equal((await web.call("GET", "/")).status, 200);
+    const refused = await web.call("PUT", "/api/config", { body: { config: { playlists: [] }, etag: blind.json["etag"] } });
+    assert.deepEqual([refused.status, refused.json["error"]], [409, "invalid-config"]);
+    assert.match(String(refused.json["message"]), /by hand/);
+    assert.equal(await readFile(file, "utf8"), broken);
+
+    const good = { musicDir: "C:/Music", playlists: [{ name: "A", url: `https://open.spotify.com/playlist/${PLAYLIST_ID}` }] };
+    await writeFile(file, JSON.stringify(good));
+    assert.deepEqual((await web.call("GET", "/api/state")).json["config"], good);
+    await writeFile(file, broken);
+    const recovered = await web.call("GET", "/api/state");
+    assert.equal(recovered.status, 200);
+    assert.deepEqual(recovered.json["config"], good);
+    const fixed = { ...good, logLevel: "debug" };
+    const saved = await web.call("PUT", "/api/config", { body: { config: fixed, etag: recovered.json["etag"] } });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(JSON.parse(await readFile(file, "utf8")), fixed);
+  });
+});

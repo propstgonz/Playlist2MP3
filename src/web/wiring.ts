@@ -60,7 +60,7 @@ export interface WebParts {
 export function webDeps({ store, source, ...parts }: WebParts): WebDeps {
   return {
     ...parts,
-    config: store,
+    config: { read: () => store.readForPanel(), write: (raw, etag) => store.write(raw, etag) },
     assertMusicDir: (musicDir) => {
       hostFolder(musicDir);
     },

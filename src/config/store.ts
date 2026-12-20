@@ -15,6 +15,10 @@ export interface StoredConfig {
   readonly etag: string;
 }
 
+export interface PanelConfig extends StoredConfig {
+  readonly damaged?: "last-good" | "empty";
+}
+
 export class ConfigConflictError extends Error {
   constructor(path: string) {
     super(`"${path}" was changed by someone else in the meantime. Nothing was saved.`);
@@ -28,6 +32,7 @@ function etagOf(content: Uint8Array | undefined): string {
 
 export class ConfigStore {
   private writing: Promise<unknown> = Promise.resolve();
+  private lastGood: JsonObject | undefined;
 
   constructor(readonly path: string) {}
 
@@ -37,7 +42,25 @@ export class ConfigStore {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
       throw new ConfigError(`${this.path}: The configuration must be a JSON object: { "playlists": [ ... ] }`, "");
     }
+    this.lastGood = raw as JsonObject;
     return { exists: content !== undefined, raw: raw as JsonObject, etag: etagOf(content) };
+  }
+
+  async readForPanel(): Promise<PanelConfig> {
+    try {
+      return await this.read();
+    } catch (error) {
+      if (!(error instanceof ConfigError)) {
+        throw error;
+      }
+      const content = await this.readBytes();
+      return {
+        exists: content !== undefined,
+        raw: this.lastGood ?? {},
+        etag: etagOf(content),
+        damaged: this.lastGood === undefined ? "empty" : "last-good",
+      };
+    }
   }
 
   write(raw: JsonObject, etag: string): Promise<string> {
@@ -69,6 +92,7 @@ export class ConfigStore {
         throw new ConfigConflictError(this.path);
       }
       await rename(temp, this.path);
+      this.lastGood = raw;
     } catch (error) {
       await removeIfExists(temp);
       throw error;

@@ -338,7 +338,15 @@ class WebApp {
     }
     const config = parseConfig(raw);
     this.assertMusicDir(config.musicDir);
-    if ((await this.deps.config.read()).etag !== etag) {
+    const current = await this.deps.config.read();
+    if (current.damaged === "empty") {
+      throw new HttpError(
+        409,
+        "invalid-config",
+        "config.json has a mistake and could not be read, so saving here could lose your playlists. Fix the file by hand and reload this page.",
+      );
+    }
+    if (current.etag !== etag) {
       throw new ConfigConflictError("config.json");
     }
     if (body["confirmRemovals"] !== true) {
