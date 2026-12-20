@@ -53,14 +53,20 @@ async function fetchText(url: string, signal?: AbortSignal): Promise<string | un
   }
 }
 
+export interface HashDiscovery {
+  readonly hash: string | undefined;
+  readonly complete: boolean;
+}
+
 export async function discoverQueryHash(
   operation: PathfinderOperation,
   signal?: AbortSignal,
-): Promise<string | undefined> {
+): Promise<HashDiscovery> {
   const html = await fetchText(WEB_PLAYER_URL, signal);
   if (html === undefined) {
-    return undefined;
+    return { hash: undefined, complete: false };
   }
+  let unreachable = 0;
   const hint = operation.startsWith("search") ? "search" : "playlist";
   const queue = [...html.matchAll(ENTRY_SCRIPT_PATTERN)].map((m) => m[1] as string);
   const seen = new Set(queue);
@@ -71,11 +77,12 @@ export async function discoverQueryHash(
     scanned += 1;
     const source = await fetchText(url, signal);
     if (source === undefined) {
+      unreachable += 1;
       continue;
     }
     const hash = findHashInSource(source, operation);
     if (hash !== undefined) {
-      return hash;
+      return { hash, complete: true };
     }
     const base = url.slice(0, url.lastIndexOf("/") + 1);
     const children = [
@@ -89,7 +96,7 @@ export async function discoverQueryHash(
       }
     }
   }
-  return undefined;
+  return { hash: undefined, complete: unreachable === 0 };
 }
 
 export class QueryHashProvider {
@@ -116,12 +123,15 @@ export class QueryHashProvider {
     }
     this.lastDiscovery.set(operation, Date.now());
     const discovery = discoverQueryHash(operation, signal)
-      .then((found) => {
-        if (found === undefined || found === this.get(operation)) {
+      .then(({ hash, complete }) => {
+        if (!complete) {
+          this.lastDiscovery.delete(operation);
+        }
+        if (hash === undefined || hash === this.get(operation)) {
           return undefined;
         }
-        this.hashes.set(operation, found);
-        return found;
+        this.hashes.set(operation, hash);
+        return hash;
       })
       .finally(() => this.pending.delete(operation));
     this.pending.set(operation, discovery);

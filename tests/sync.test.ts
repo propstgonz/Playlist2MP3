@@ -37,6 +37,7 @@ function fakeSource(lists: Record<string, readonly SpotifyTrack[]>, failing: rea
 interface FakeOps extends PipelineOps {
   readonly resolved: string[];
   readonly retagged: string[];
+  readonly numbers: string[];
   readonly images: string[];
   maxActive: number;
 }
@@ -46,6 +47,7 @@ function fakeOps(failIds: readonly string[] = []): FakeOps {
   const result: FakeOps = {
     resolved: [],
     retagged: [],
+    numbers: [],
     images: [],
     maxActive: 0,
     resolve: async (track) => {
@@ -68,7 +70,10 @@ function fakeOps(failIds: readonly string[] = []): FakeOps {
       return path;
     },
     tag: async () => undefined,
-    setAlbum: async (path, album) => void result.retagged.push(`${basename(path)}|${album}`),
+    retag: async (path, album, trackNumber) => {
+      result.retagged.push(`${basename(path)}|${album}`);
+      result.numbers.push(`${basename(path)}#${trackNumber}`);
+    },
     fetchImage: async (url) => {
       result.images.push(url);
       return Buffer.from(`image-${url}`);
@@ -266,7 +271,7 @@ test("an adopted file whose album tag could not be set is retagged on the next c
     await cycle(config, source, fakeOps(), root);
     await writeFile(join(root, "music", "Rock", "Artist - Beta.mp3"), "old download");
     source.lists.set("p1", { tracks: [a, b], unavailable: 0, complete: true, source: "full" });
-    await cycle(config, source, { ...fakeOps(), setAlbum: async () => Promise.reject(new Error("file locked")) }, root);
+    await cycle(config, source, { ...fakeOps(), retag: async () => Promise.reject(new Error("file locked")) }, root);
     const next = fakeOps();
     await cycle(config, source, next, root);
     assert.equal(next.retagged.includes("Artist - Beta.mp3|Rock"), true);
@@ -331,9 +336,9 @@ test("files left half-written by an interrupted run are purged and only failed a
     await cycle(config, source, fakeOps(), root);
     const dir = join(root, "music", "Rock");
     await writeFile(join(dir, "Artist - Alpha.mp3.playlist2mp3-tmp"), "half");
-    await writeFile(join(dir, ".playlist2mp3.json"), (await readFile(join(dir, ".playlist2mp3.json"), "utf8")).replace(/"album": "Rock",\n/, ""));
+    await writeFile(join(dir, ".playlist2mp3.json"), (await readFile(join(dir, ".playlist2mp3.json"), "utf8")).replace(/\s*"album": "Rock",/g, ""));
     const flaky = fakeOps();
-    await cycle(config, source, { ...flaky, setAlbum: async (path, album) => (basename(path) === "Artist - Beta.mp3" ? Promise.reject(new Error("locked")) : flaky.setAlbum(path, album)) }, root);
+    await cycle(config, source, { ...flaky, retag: async (path, album, n) => (basename(path) === "Artist - Beta.mp3" ? Promise.reject(new Error("locked")) : flaky.retag(path, album, n)) }, root);
     assert.equal((await files(root, "Rock")).some((name) => name.endsWith("playlist2mp3-tmp")), false);
     assert.equal(flaky.retagged.length, 2);
     const next = fakeOps();
@@ -342,5 +347,38 @@ test("files left half-written by an interrupted run are purged and only failed a
     const last = fakeOps();
     await cycle(config, source, last, root);
     assert.deepEqual(last.retagged, []);
+  });
+});
+
+test("reordering the playlist updates the track number of only the moved songs", async () => {
+  await withTempDir(async (root) => {
+    const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
+    const source = fakeSource({ p1: [a, b, c] });
+    await cycle(config, source, fakeOps(), root);
+    const moved = [{ ...c, position: 1 }, { ...b, position: 2 }, { ...a, position: 3 }];
+    source.lists.set("p1", { tracks: moved, unavailable: 0, complete: true, source: "full" });
+    const reorder = fakeOps();
+    await cycle(config, source, reorder, root);
+    assert.deepEqual(reorder.numbers.sort(), ["Artist - Alpha.mp3#3", "Artist - Gamma.mp3#1"]);
+    assert.deepEqual(reorder.resolved, []);
+    const again = fakeOps();
+    await cycle(config, source, again, root);
+    assert.deepEqual(again.numbers, []);
+  });
+});
+
+test("an index written before per-track tags is retagged once, then left alone", async () => {
+  await withTempDir(async (root) => {
+    const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
+    const source = fakeSource({ p1: [a, b] });
+    await cycle(config, source, fakeOps(), root);
+    const index = join(root, "music", "Rock", ".playlist2mp3.json");
+    await writeFile(index, JSON.stringify({ version: 1, album: "Rock", tracks: { a1: { file: "Artist - Alpha.mp3" }, b2: { file: "Artist - Beta.mp3" } } }));
+    const upgrade = fakeOps();
+    await cycle(config, source, upgrade, root);
+    assert.deepEqual(upgrade.numbers.sort(), ["Artist - Alpha.mp3#1", "Artist - Beta.mp3#2"]);
+    const after = fakeOps();
+    await cycle(config, source, after, root);
+    assert.deepEqual(after.numbers, []);
   });
 });

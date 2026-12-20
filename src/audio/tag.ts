@@ -28,10 +28,15 @@ export async function fetchCover(url: string, logger: Logger): Promise<Buffer | 
   }
 }
 
-export async function setAlbum(filePath: string, album: string): Promise<void> {
+export async function retag(filePath: string, album: string, trackNumber: number | undefined): Promise<void> {
+  const tags: NodeID3.Tags = {
+    album,
+    performerInfo: ALBUM_ARTIST,
+    ...(trackNumber !== undefined ? { trackNumber: String(trackNumber) } : {}),
+  };
   let updated: Buffer;
   try {
-    updated = await NodeID3.Promise.update({ album, performerInfo: ALBUM_ARTIST }, await readFile(filePath));
+    updated = await NodeID3.Promise.update(tags, await readFile(filePath));
   } catch (error) {
     throw new TaggingError(`Could not update ID3 tags: ${errorMessage(error)}`);
   }

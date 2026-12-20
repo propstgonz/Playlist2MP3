@@ -35,7 +35,7 @@ You'll end up with a folder named `Playlist2MP3`.
 ## Step 3 — Tell it where to save the music (`.env`)
 
 1. Copy `.env.example` and rename the copy to `.env` (with the dot, nothing after it).
-2. Open `.env` with **Notepad** and change `MUSIC_HOST_DIR` to the folder where you want your MP3s, e.g. `C:/Users/YourName/Music/Playlist`. On Windows and Mac, Docker creates it if it doesn't exist. On Linux, create it yourself and let the container write to it: `mkdir -p /path/to/music && sudo chown 1000:1000 /path/to/music`.
+2. Open `.env` with **Notepad** and change `MUSIC_HOST_DIR` to the folder where you want your MP3s, e.g. `C:/Users/YourName/Music/Playlist`. On Windows and Mac, Docker creates it if it doesn't exist. On Linux, create it yourself first (`mkdir -p /path/to/music`). The container writes as the user that owns that folder, so files stay yours (or your NAS or Jellyfin user's); if the folder belongs to root it uses uid 1000, so run `sudo chown 1000:1000 /path/to/music` in that case.
 3. Save and close.
 
 That is the only setting in `.env`. Inside the container that folder is always called `/music` — that's an internal path of the container, not a folder on your computer, and you never need to type it anywhere.
@@ -124,13 +124,13 @@ Everything is optional except `playlists`. Values shown are the defaults.
 
 - **Your own files are safe.** In each playlist folder there's a hidden index file (`.playlist2mp3.json`) listing the MP3s the program downloaded. Only those can ever be deleted; an MP3 you put there yourself, or any non-MP3 file, is never touched. Don't delete the index file unless you want the program to forget which files it owns.
 - **Upgrading from an older version:** the first time it runs on an existing folder, MP3s whose name matches a song in the playlist are adopted into the index instead of being downloaded again.
-- **Each playlist is one album in your music player.** Every MP3 is tagged with the playlist name as album, "Various Artists" as album artist and its Spotify position as track number. The song's real Spotify album is kept in a `SPOTIFY_ALBUM` tag. MP3s already in the folder are retagged once.
+- **Each playlist is one album in your music player.** Every MP3 is tagged with the playlist name as album, "Various Artists" as album artist and its Spotify position as track number, which is updated when you reorder the playlist (only the moved songs are retagged, nothing is downloaded again). The song's real Spotify album is kept in a `SPOTIFY_ALBUM` tag. MP3s already in the folder are retagged once.
 - **Playlist cover.** The Spotify playlist image is saved next to the m3u as `<playlist name>.jpg`. Jellyfin uses that file as the album image even when the folder holds a `Folder.jpg` made by Windows. It is updated when you change the cover on Spotify. A `<playlist name>.jpg` you put there yourself is never replaced.
 - **Jellyfin.** After upgrading, run *Scan Media Library* once; if an album still shows an old name, artist or image, use *Refresh metadata* with *Replace all metadata* and *Replace existing images* on it. MP3s that are not in the folder index (ones you added yourself) keep their own tags.
 - **Nothing is deleted when in doubt.** If Spotify only returns a partial list (its fallback source stops at 100 songs) or an empty one, no files are removed that cycle.
 - **Restart-safe.** A song only counts as done once the finished MP3 is in place. If the container stops halfway, the next run picks up exactly where it left off.
 - Songs that Spotify marks as unavailable (removed from its catalog or local files) can't be downloaded; the log says how many there are.
-- This relies on how Spotify's and YouTube's public pages work today. If they change, it may stop working until the project is updated. To update the YouTube downloader, change `YTDLP_VERSION` in the `Dockerfile` and run `docker compose up -d --build`.
+- This relies on how Spotify's and YouTube's public pages work today. If they change, it may stop working until the project is updated. The YouTube downloader (yt-dlp) updates itself once a day, so YouTube changes are usually picked up without doing anything.
 
 ## For developers
 

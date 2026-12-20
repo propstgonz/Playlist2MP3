@@ -4,38 +4,42 @@ import { readTextIfExists } from "./files.js";
 
 export const MANIFEST_FILE = ".playlist2mp3.json";
 
+export interface TagState {
+  readonly album: string;
+  readonly position: number | undefined;
+}
+
 export interface LoadedManifest {
   readonly tracks: Map<string, string>;
-  readonly album: string | undefined;
+  readonly tags: Map<string, TagState>;
   readonly cover: string | undefined;
-  readonly retag: readonly string[];
   readonly status: "loaded" | "missing" | "corrupt";
+}
+
+interface ManifestEntry {
+  readonly file: string;
+  readonly album?: string;
+  readonly position?: number;
 }
 
 interface ManifestFile {
   readonly version: 1;
-  readonly album?: string;
   readonly cover?: string;
-  readonly retag?: readonly string[];
-  readonly tracks: Record<string, { readonly file: string }>;
+  readonly tracks: Record<string, ManifestEntry>;
 }
 
-export interface ManifestMarkers {
-  readonly album?: string | undefined;
+export interface ManifestExtras {
+  readonly tags?: ReadonlyMap<string, TagState>;
   readonly cover?: string | undefined;
-  readonly retag?: readonly string[];
 }
 
-function parseMarkers(text: string): { album: string | undefined; cover: string | undefined; retag: string[] } {
-  const parsed = JSON.parse(text) as { album?: unknown; cover?: unknown; retag?: unknown };
-  return {
-    album: typeof parsed.album === "string" ? parsed.album : undefined,
-    cover: typeof parsed.cover === "string" ? parsed.cover : undefined,
-    retag: Array.isArray(parsed.retag) ? parsed.retag.filter((id): id is string => typeof id === "string") : [],
-  };
+interface ParsedManifest {
+  readonly tracks: Map<string, string>;
+  readonly tags: Map<string, TagState>;
+  readonly cover: string | undefined;
 }
 
-function parseManifest(text: string): Map<string, string> | undefined {
+function parseManifest(text: string): ParsedManifest | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -45,48 +49,61 @@ function parseManifest(text: string): Map<string, string> | undefined {
   if (typeof parsed !== "object" || parsed === null || !("tracks" in parsed)) {
     return undefined;
   }
-  const tracks = (parsed as { tracks: unknown }).tracks;
-  if (typeof tracks !== "object" || tracks === null) {
+  const { tracks: rawTracks, cover } = parsed as { tracks: unknown; cover?: unknown };
+  if (typeof rawTracks !== "object" || rawTracks === null) {
     return undefined;
   }
-  const result = new Map<string, string>();
-  for (const [id, entry] of Object.entries(tracks)) {
-    const file = typeof entry === "object" && entry !== null ? (entry as { file?: unknown }).file : undefined;
-    if (typeof file === "string" && file !== "" && !file.includes("/") && !file.includes("\\")) {
-      result.set(id, file);
+  const tracks = new Map<string, string>();
+  const tags = new Map<string, TagState>();
+  for (const [id, entry] of Object.entries(rawTracks)) {
+    if (typeof entry !== "object" || entry === null) {
+      continue;
+    }
+    const { file, album, position } = entry as { file?: unknown; album?: unknown; position?: unknown };
+    if (typeof file !== "string" || file === "" || file.includes("/") || file.includes("\\")) {
+      continue;
+    }
+    tracks.set(id, file);
+    if (typeof album === "string") {
+      tags.set(id, { album, position: typeof position === "number" && Number.isInteger(position) ? position : undefined });
     }
   }
-  return result;
+  return { tracks, tags, cover: typeof cover === "string" ? cover : undefined };
 }
 
 export async function loadManifest(dir: string, backupCorrupt: boolean): Promise<LoadedManifest> {
   const path = join(dir, MANIFEST_FILE);
   const text = await readTextIfExists(path);
   if (text === undefined) {
-    return { tracks: new Map(), album: undefined, cover: undefined, retag: [], status: "missing" };
+    return { tracks: new Map(), tags: new Map(), cover: undefined, status: "missing" };
   }
-  const tracks = parseManifest(text);
-  if (tracks === undefined) {
+  const parsed = parseManifest(text);
+  if (parsed === undefined) {
     if (backupCorrupt) {
       await rename(path, join(dir, `.playlist2mp3.corrupt-${Date.now()}.json`));
     }
-    return { tracks: new Map(), album: undefined, cover: undefined, retag: [], status: "corrupt" };
+    return { tracks: new Map(), tags: new Map(), cover: undefined, status: "corrupt" };
   }
-  return { tracks, ...parseMarkers(text), status: "loaded" };
+  return { ...parsed, status: "loaded" };
 }
 
 export function manifestPath(dir: string): string {
   return join(dir, MANIFEST_FILE);
 }
 
-export function serializeManifest(tracks: ReadonlyMap<string, string>, markers: ManifestMarkers = {}): string {
+export function serializeManifest(tracks: ReadonlyMap<string, string>, extras: ManifestExtras = {}): string {
   const sorted = [...tracks.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const entry = (id: string, file: string): ManifestEntry => {
+    const tag = extras.tags?.get(id);
+    if (tag === undefined) {
+      return { file };
+    }
+    return { file, album: tag.album, ...(tag.position !== undefined ? { position: tag.position } : {}) };
+  };
   const body: ManifestFile = {
     version: 1,
-    ...(markers.album !== undefined ? { album: markers.album } : {}),
-    ...(markers.cover !== undefined ? { cover: markers.cover } : {}),
-    ...(markers.retag !== undefined && markers.retag.length > 0 ? { retag: [...markers.retag].sort() } : {}),
-    tracks: Object.fromEntries(sorted.map(([id, file]) => [id, { file }])),
+    ...(extras.cover !== undefined ? { cover: extras.cover } : {}),
+    tracks: Object.fromEntries(sorted.map(([id, file]) => [id, entry(id, file)])),
   };
   return `${JSON.stringify(body, null, 2)}\n`;
 }

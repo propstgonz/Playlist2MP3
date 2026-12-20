@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SpotifyClient, EMBED_TRACK_LIST_CAP } from "../src/playlist/spotify.js";
-import { KNOWN_QUERY_HASHES, findHashInSource, lazyChunkUrls } from "../src/playlist/queryHash.js";
+import { KNOWN_QUERY_HASHES, QueryHashProvider, findHashInSource, lazyChunkUrls } from "../src/playlist/queryHash.js";
 import { NonRetryableError } from "../src/utils/retry.js";
 import { rootLogger } from "../src/utils/logger.js";
 import "./helpers.js";
@@ -412,5 +412,27 @@ test("waits out a short rate limit instead of dropping to the embed list", async
   });
   await withFetch(router.fetch, async () => {
     assert.equal((await client().getPlaylist("p")).source, "full");
+  });
+});
+
+test("an unreachable web player does not start the rediscovery cooldown", async () => {
+  let webPlayerCalls = 0;
+  const handler = (async (input: string | URL | Request) => {
+    const url = typeof input === "string" ? input : input.toString();
+    if (url === WEB_PLAYER_URL) {
+      webPlayerCalls += 1;
+      return webPlayerCalls === 1
+        ? new Response("busy", { status: 503 })
+        : new Response(`<html><script src="${BUNDLE_URL}"></script></html>`, { status: 200 });
+    }
+    if (url === BUNDLE_URL) {
+      return new Response(`x={"fetchPlaylist":"${ROTATED_HASH}"};`, { status: 200 });
+    }
+    return new Response("unexpected", { status: 500 });
+  }) as typeof fetch;
+  await withFetch(handler, async () => {
+    const hashes = new QueryHashProvider();
+    assert.equal(await hashes.refresh("fetchPlaylist", KNOWN_QUERY_HASHES.fetchPlaylist), undefined);
+    assert.equal(await hashes.refresh("fetchPlaylist", KNOWN_QUERY_HASHES.fetchPlaylist), ROTATED_HASH);
   });
 });
