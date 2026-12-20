@@ -4,7 +4,6 @@ import type {
   MatchingSettings,
   PlaylistSettings,
   RandomSettings,
-  SpotifySettings,
   SyncMode,
   WebSettings,
 } from "../types/index.js";
@@ -27,7 +26,6 @@ type JsonObject = Record<string, unknown>;
 const MODES: readonly SyncMode[] = ["mirror", "incremental"];
 const LOG_LEVELS: readonly LogLevel[] = ["debug", "info", "warn", "error"];
 const AUDIO_QUALITIES: readonly string[] = ["best", "320k", "256k", "192k", "160k", "128k", "96k", "64k"];
-const CLIENT_ID_PATTERN = /^[0-9a-f]{32}$/i;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
 export const CONFIG_DEFAULTS = {
@@ -41,7 +39,6 @@ export const CONFIG_DEFAULTS = {
   matching: { strict: true, durationToleranceSec: 7, youtubeFallback: true },
   random: { enabled: false, name: "Aleatoria", maxTracks: 50, mode: "mirror" },
   web: { enabled: true, port: 8006, lan: false },
-  spotify: { clientId: "", watchInterval: "2m" },
 };
 
 interface NumberLimit {
@@ -64,7 +61,6 @@ const NUMBER_LIMITS = {
 const DURATION_LIMITS = {
   syncInterval: { min: "1m", max: "20d" },
   watchInterval: { min: "10s", max: "20d" },
-  "spotify.watchInterval": { min: "30s", max: "20d" },
 } satisfies Record<string, DurationLimit>;
 
 export const CONFIG_OPTIONS = {
@@ -238,34 +234,6 @@ function parseWeb(root: JsonObject): WebSettings {
   };
 }
 
-function parseSpotify(root: JsonObject): SpotifySettings {
-  const spotify = objectAt(root, "spotify", "spotify");
-  rejectUnknownKeys(spotify, ["clientId", "watchInterval"], "spotify");
-  const rawId = spotify["clientId"];
-  if (rawId !== undefined && typeof rawId !== "string") {
-    throw new ConfigError('"spotify.clientId" must be text', "spotify.clientId");
-  }
-  const clientId = rawId?.trim() ?? "";
-  if (clientId !== "" && !CLIENT_ID_PATTERN.test(clientId)) {
-    throw new ConfigError(
-      '"spotify.clientId" must be the 32-character Client ID of your Spotify app',
-      "spotify.clientId",
-    );
-  }
-  return {
-    clientId: clientId === "" ? undefined : clientId,
-    watchIntervalMs: durationAt(
-      spotify,
-      "watchInterval",
-      "spotify.watchInterval",
-      CONFIG_DEFAULTS.spotify.watchInterval,
-      DURATION_LIMITS["spotify.watchInterval"],
-      '"2m" or "10m"',
-      false,
-    ),
-  };
-}
-
 function parseRandom(root: JsonObject, defaultMode: SyncMode): RandomSettings {
   const random = objectAt(root, "random", "random");
   const fallback = CONFIG_DEFAULTS.random;
@@ -334,7 +302,6 @@ export function parseConfig(raw: unknown): AppConfig {
     [
       "musicDir",
       "web",
-      "spotify",
       "syncInterval",
       "watchInterval",
       "concurrency",
@@ -410,7 +377,6 @@ export function parseConfig(raw: unknown): AppConfig {
   return {
     musicDir,
     web: parseWeb(raw),
-    spotify: parseSpotify(raw),
     syncIntervalMs,
     watchIntervalMs,
     concurrency: integerAt(raw, "concurrency", "concurrency", CONFIG_DEFAULTS.concurrency, NUMBER_LIMITS.concurrency),

@@ -1,6 +1,4 @@
-import type { AccountPlaylist, AccountState } from "../account/types.js";
 import type { ServiceStatus } from "../status/types.js";
-import type { PlaylistOrigin } from "../types/index.js";
 
 export type JsonObject = Readonly<Record<string, unknown>>;
 
@@ -32,8 +30,6 @@ export interface AppState {
   readonly options: JsonObject;
   readonly applied: AppliedSettings;
   readonly needsStart: readonly StartSetting[];
-  readonly redirectUri: string;
-  readonly account: AccountState;
   readonly status: ServiceStatus;
 }
 
@@ -58,8 +54,6 @@ export type ApiErrorCode =
   | "too-many-attempts"
   | "not-found"
   | "not-accessible"
-  | "account-needed"
-  | "login-failed"
   | "spotify-unavailable"
   | "internal";
 
@@ -82,19 +76,6 @@ export interface InspectedPlaylist {
   readonly total: number;
   readonly unavailable: number;
   readonly isPrivate: boolean;
-  readonly origin: PlaylistOrigin;
-}
-
-export interface AccountPlaylistsResponse {
-  readonly playlists: readonly AccountPlaylist[];
-}
-
-export interface LoginRequest {
-  readonly clientId?: string;
-}
-
-export interface PastedCallback {
-  readonly url: string;
 }
 
 export interface PasswordSetup {
@@ -108,5 +89,4 @@ export interface PasswordLogin {
 
 export type ServerEvent =
   | { readonly type: "status"; readonly status: ServiceStatus }
-  | { readonly type: "account"; readonly account: AccountState }
   | { readonly type: "config"; readonly etag: string };

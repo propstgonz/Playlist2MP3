@@ -26,7 +26,6 @@ export function makeConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
     musicDir: undefined,
     web: { enabled: true, port: 8006, lan: false },
-    spotify: { clientId: undefined, watchIntervalMs: 120_000 },
     syncIntervalMs: 3_600_000,
     watchIntervalMs: undefined,
     concurrency: 2,

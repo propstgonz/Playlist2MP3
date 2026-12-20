@@ -122,24 +122,18 @@ test("new options have defaults", () => {
   const config = parseConfig({});
   assert.equal(config.musicDir, undefined);
   assert.deepEqual(config.web, { enabled: true, port: 8006, lan: false });
-  assert.deepEqual(config.spotify, { clientId: undefined, watchIntervalMs: 120_000 });
 });
 
-test("parses musicDir, web and spotify", () => {
-  const clientId = "0123456789abcdef0123456789ABCDEF";
+test("parses musicDir and web", () => {
   const config = parseConfig({
     musicDir: " C:/Users/Me/Music ",
     web: { enabled: false, port: 9000, lan: true },
-    spotify: { clientId: ` ${clientId} `, watchInterval: "5m" },
   });
   assert.equal(config.musicDir, "C:/Users/Me/Music");
   assert.deepEqual(config.web, { enabled: false, port: 9000, lan: true });
-  assert.deepEqual(config.spotify, { clientId, watchIntervalMs: 300_000 });
-  assert.equal(parseConfig({ spotify: { clientId: "" } }).spotify.clientId, undefined);
-  assert.equal(parseConfig({ spotify: { clientId: "  " } }).spotify.clientId, undefined);
 });
 
-test("rejects invalid musicDir, web and spotify values", () => {
+test("rejects invalid musicDir and web values", () => {
   rejects({ musicDir: "" }, '"musicDir"');
   rejects({ musicDir: 5 }, '"musicDir"');
   rejects({ musicDir: "C:/Music\nother" }, "control characters");
@@ -150,13 +144,6 @@ test("rejects invalid musicDir, web and spotify values", () => {
   rejects({ web: { enabled: 1 } }, '"web.enabled"');
   rejects({ web: { host: "0.0.0.0" } }, 'Unknown option "web.host"');
   rejects({ web: [] }, '"web" must be an object');
-  rejects({ spotify: { clientId: "short" } }, '"spotify.clientId"');
-  rejects({ spotify: { clientId: "z".repeat(32) } }, '"spotify.clientId"');
-  rejects({ spotify: { clientId: 7 } }, '"spotify.clientId"');
-  rejects({ spotify: { watchInterval: "10s" } }, '"spotify.watchInterval"');
-  rejects({ spotify: { watchInterval: "21d" } }, '"spotify.watchInterval"');
-  rejects({ spotify: { watchInterval: "off" } }, '"spotify.watchInterval"');
-  rejects({ spotify: { secret: "x" } }, 'Unknown option "spotify.secret"');
 });
 
 test("errors carry the path of the option", () => {
@@ -166,7 +153,6 @@ test("errors carry the path of the option", () => {
   assert.equal(pathOf({ defaults: { fileName: "{artists}" } }), "defaults.fileName");
   assert.equal(pathOf({ audio: { quality: "999k" } }), "audio.quality");
   assert.equal(pathOf({ web: { port: 0 } }), "web.port");
-  assert.equal(pathOf({ spotify: { clientId: "x" } }), "spotify.clientId");
   assert.equal(pathOf({ playlists: [{ name: "A", url: URL_A }, { name: "B", url: "nope" }] }), "playlists[1].url");
   assert.equal(pathOf({ playlists: [{ name: "A", url: URL_A, mode: "copy" }] }), "playlists[0].mode");
   assert.equal(pathOf({ playlists: [{ name: "A" }] }), "playlists[0]");
@@ -196,7 +182,6 @@ test("CONFIG_DEFAULTS is a valid configuration and matches the parsed defaults",
   const config = parseConfig(CONFIG_DEFAULTS);
   assert.equal(config.syncIntervalMs, 86_400_000);
   assert.equal(config.watchIntervalMs, 30_000);
-  assert.equal(config.spotify.watchIntervalMs, 120_000);
   assert.deepEqual(config.web, CONFIG_DEFAULTS.web);
   assert.deepEqual(config.matching, CONFIG_DEFAULTS.matching);
   assert.deepEqual(config.random, CONFIG_DEFAULTS.random);
@@ -211,7 +196,6 @@ test("CONFIG_OPTIONS describes what the validation enforces", () => {
   assert.deepEqual(CONFIG_OPTIONS.limits["concurrency"], { min: 1, max: 16 });
   assert.deepEqual(CONFIG_OPTIONS.limits["web.port"], { min: 1, max: 65_535 });
   assert.deepEqual(CONFIG_OPTIONS.limits["syncInterval"], { min: "1m", max: "20d" });
-  assert.deepEqual(CONFIG_OPTIONS.limits["spotify.watchInterval"], { min: "30s", max: "20d" });
   for (const quality of CONFIG_OPTIONS.audioQualities) {
     assert.equal(parseConfig({ audio: { quality } }).audioQuality, quality);
   }
@@ -264,7 +248,6 @@ test("the example configuration file is valid", async () => {
   const config = await loadConfig(join(process.cwd(), "config", "config.example.json"));
   assert.equal(config.playlists.length > 0, true);
   assert.equal(config.musicDir, "C:/Users/YourName/Music/Playlist");
-  assert.equal(config.spotify.clientId, undefined);
 });
 
 test("blank path variables fall back to the container defaults", () => {

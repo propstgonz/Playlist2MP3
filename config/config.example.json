@@ -7,11 +7,6 @@
     "lan": false
   },
 
-  "spotify": {
-    "clientId": "",
-    "watchInterval": "2m"
-  },
-
   "syncInterval": "24h",
   "watchInterval": "30s",
   "concurrency": 2,
