@@ -7,7 +7,7 @@ import { commitFile } from "../src/filesystem/files.js";
 import { NoMatchError } from "../src/resolver/resolve.js";
 import { DownloadError, downloadMp3 } from "../src/downloader/download.js";
 import NodeID3 from "node-id3";
-import { setAlbum, tagMp3, TaggingError } from "../src/audio/tag.js";
+import { retag, tagMp3, TaggingError } from "../src/audio/tag.js";
 import { rootLogger } from "../src/utils/logger.js";
 import { makeTrack, withTempDir } from "./helpers.js";
 
@@ -25,7 +25,7 @@ function ops(overrides: Partial<PipelineOps> = {}): PipelineOps {
       return path;
     },
     tag: async () => undefined,
-    setAlbum: async () => undefined,
+    retag: async () => undefined,
     fetchImage: async () => undefined,
     commit: commitFile,
     ...overrides,
@@ -102,7 +102,7 @@ test("enriches tracks missing metadata and survives enrichment failures", async 
   });
 });
 
-test("tags use the playlist as album with a fixed album artist, and setAlbum retags in place", async () => {
+test("tags use the playlist as album with a fixed album artist, and retag updates album and track number in place", async () => {
   await withTempDir(async (dir) => {
     const path = join(dir, "song.mp3");
     await writeFile(path, "audio");
@@ -111,9 +111,10 @@ test("tags use the playlist as album with a fixed album artist, and setAlbum ret
     assert.equal(tagged.album, "Rock");
     assert.equal(tagged.performerInfo, "Various Artists");
     assert.equal(tagged.userDefinedText?.find((t) => t.description === "SPOTIFY_ALBUM")?.value, "Original Album");
-    await setAlbum(path, "Temardos baronetistas");
+    await retag(path, "Temardos baronetistas", 7);
     const retagged = NodeID3.read(path);
     assert.equal(retagged.album, "Temardos baronetistas");
+    assert.equal(retagged.trackNumber, "7");
     assert.equal(retagged.title, "Song");
     assert.deepEqual(await readdir(dir), ["song.mp3"]);
   });
