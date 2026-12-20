@@ -135,7 +135,7 @@ export const T = {
     unsaved: "Tienes cambios sin guardar.",
     saved: "Ajustes guardados.",
     savedStart: "Ajustes guardados. Algunos se aplicarán al volver a ejecutar start.cmd o ./start.sh.",
-    serverError: "El servidor no ha aceptado este valor:",
+    serverError: "No se ha guardado.",
     errorSummary: "No se han podido guardar los ajustes:",
     externalChange: "El archivo de configuración ha cambiado fuera de esta página.",
     reload: "Cargar la versión nueva",
@@ -306,3 +306,54 @@ export const T = {
     leaveGo: "Salir sin guardar",
   },
 };
+
+const REASONS = [
+  [/ must be a whole number between (\S+) and (\S+)$/, (min, max) => `Tiene que ser un número entero entre ${min} y ${max}.`],
+  [/ must be (?:"off" or )?a duration between .*\(got "(.*)"\)$/, (got) => `«${got}» no es un tiempo válido o está fuera de los límites.`],
+  [/ must contain \{title\}$/, () => "Tiene que incluir {title}."],
+  [/ uses unknown placeholder (\{.*?\})/, (name) => `${name} no existe. Usa {artists}, {artist}, {title}, {album} o {year}.`],
+  [/must be the 32-character Client ID/, () => "El Client ID son 32 letras y números. Cópialo otra vez desde tu aplicación de Spotify."],
+  [/^Enter the Client ID/, () => "Escribe el Client ID de tu aplicación de Spotify."],
+  [/ must be a non-empty text value$/, () => "No puede estar vacío."],
+  [/ must be true or false$/, () => "Tiene que ser true o false."],
+  [/ must be one of: (.*)$/, (allowed) => `Tiene que ser uno de estos valores: ${allowed}.`],
+  [/ must be "best" or a bitrate/, () => "Tiene que ser «best» o una calidad como 320k."],
+  [/^Unknown option "(.*?)"/, (name) => `La opción «${name}» no existe.`],
+  [/^Playlists "(.*)" and "(.*)" would share the same folder/, (a, b) => `«${a}» y «${b}» usarían la misma carpeta. Ponles nombres distintos.`],
+  [/ is not a Spotify playlist link/, () => "Hay un enlace que no es de una playlist de Spotify."],
+  [/^That is not a Spotify playlist link$/, () => "Eso no es un enlace de una playlist de Spotify."],
+  [/ is not a valid time zone/, () => "Esa zona horaria no existe."],
+  [/is not valid JSON/, () => "config.json está mal escrito: falta o sobra una coma, una comilla o una llave."],
+  [/^"(.*config\.json)" is missing$/, () => "Falta el archivo config.json."],
+  [/^The password needs between (\d+) and (\d+) characters$/, (min, max) => `La contraseña necesita entre ${min} y ${max} caracteres.`],
+  [/^Paste the whole address/, () => "Pega la dirección completa: empieza por http://127.0.0.1 y contiene /callback."],
+  [/Spotify login expired/, () => "El permiso de Spotify ha caducado. Vuelve a conectar la cuenta."],
+  [/is private\. Connect a Spotify account/, () => "La playlist no existe o es privada. Conecta una cuenta de Spotify que pueda abrirla."],
+  [/not in the library of the connected/, () => "La playlist no es pública ni está en la biblioteca de la cuenta conectada."],
+  [/not found or not public|does not exist or is not public/, () => "La playlist no existe o no es pública."],
+  [/^The Spotify quota is used up until (\S+)$/, (until) => `Spotify ha pedido esperar hasta las ${new Date(until).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}.`],
+  [/rate limiting/, () => "Spotify ha pedido esperar. Se volverá a intentar solo."],
+  [/reject(?:s|ed) the (?:account session|Client ID)/, () => "Spotify no acepta la sesión o el Client ID. Vuelve a conectar la cuenta."],
+  [/kept changing while/, () => "La playlist estaba cambiando mientras se leía. Se volverá a intentar sola."],
+  [/could not be reached|could not renew|could not be read|^Spotify answered|^Spotify .* (?:failed|returned|exhausted|carried)/, () => "Spotify no responde bien ahora mismo. Se volverá a intentar solo."],
+  [/^no faithful version found among (\d+) results/, (count) => `No se ha encontrado una versión fiel entre ${count} resultados. Si te vale una parecida, desactiva «Ser estricto al buscar» en Ajustes.`],
+  [/^yt-dlp .*search failed/, () => "No se ha podido buscar en YouTube. Se volverá a intentar en la próxima comprobación."],
+  [/^yt-dlp /, () => "No se ha podido descargar de YouTube. Se volverá a intentar en la próxima comprobación."],
+  [/still belongs to another song$/, () => "El nombre del archivo lo usa otra canción de la carpeta."],
+  [/ENOSPC/, () => "No queda espacio en el disco."],
+  [/EACCES|EPERM|EROFS/, () => "No hay permiso para escribir en la carpeta."],
+];
+
+export function inSpanish(text) {
+  for (const [pattern, translate] of REASONS) {
+    const match = pattern.exec(text);
+    if (match) {
+      return translate(...match.slice(1));
+    }
+  }
+  return undefined;
+}
+
+export function reason(text) {
+  return inSpanish(text) ?? text;
+}

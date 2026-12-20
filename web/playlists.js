@@ -3,7 +3,7 @@ import { message, modal } from "./dialog.js";
 import { cover, formatRelative, getPath, h, keepFocus, playlistIdOf, replace, spotifyLink } from "./dom.js";
 import { saveConfig } from "./save.js";
 import { store } from "./store.js";
-import { T } from "./texts.js";
+import { reason, T } from "./texts.js";
 
 const P = T.playlists;
 const CACHE_KEY = "p2m-playlist-info";
@@ -133,7 +133,7 @@ export function mountPlaylists(root) {
         ),
         h("p", { class: "meta", text: meta.join(" · ") }),
         status && status.pending > 0 && !paused ? h("p", { class: "meta", text: P.pending(status.pending) }) : undefined,
-        status?.error ? h("p", { class: "error", text: status.error }) : undefined,
+        status?.error ? h("p", { class: "error", text: reason(status.error) }) : undefined,
       ),
       h(
         "div",

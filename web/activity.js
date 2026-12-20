@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { formatClock, formatDate, h, keepFocus, plural, replace } from "./dom.js";
 import { store } from "./store.js";
-import { T } from "./texts.js";
+import { reason, T } from "./texts.js";
 
 const A = T.activity;
 
@@ -66,7 +66,7 @@ export function mountActivity(root) {
         item.pending > 0 && item.total
           ? h("div", { class: "progress-row" }, h("progress", { max: item.total, value: done, "aria-label": item.name }), h("span", { class: "meta", text: A.pendingOf(item.pending, item.total) }))
           : undefined,
-        item.error ? h("p", { class: "error", text: item.error }) : undefined,
+        item.error ? h("p", { class: "error", text: reason(item.error) }) : undefined,
         item.failures.length > 0
           ? h(
               "details",
@@ -81,7 +81,7 @@ export function mountActivity(root) {
                     {},
                     h("strong", { text: failure.label }),
                     h("span", { class: "meta", text: ` ${A.stageLabel}: ${A.stages[failure.stage] ?? failure.stage}` }),
-                    h("p", { class: "reason" }, h("span", { class: "meta", text: `${A.reasonLabel}: ` }), h("span", { text: failure.reason })),
+                    h("p", { class: "reason" }, h("span", { class: "meta", text: `${A.reasonLabel}: ` }), h("span", { text: reason(failure.reason), title: failure.reason })),
                   ),
                 ),
               ),
@@ -129,7 +129,7 @@ export function mountActivity(root) {
                 h("span", { class: event.kind === "failed" || event.kind === "error" ? "tag bad" : "tag", text: A.kinds[event.kind] ?? event.kind }),
                 " ",
                 h("strong", { text: event.playlist }),
-                h("p", { class: "event-text", text: event.text }),
+                h("p", { class: "event-text", text: event.kind === "error" ? reason(event.text) : event.text }),
               ),
             ),
     );

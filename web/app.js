@@ -9,7 +9,7 @@ import { saveConfig } from "./save.js";
 import { mountSettings } from "./settings.js";
 import { mountStart } from "./start.js";
 import { isReady, loadState, startEvents, stopEvents, store, subscribe } from "./store.js";
-import { T } from "./texts.js";
+import { reason, T } from "./texts.js";
 
 const ROUTES = { inicio: mountStart, actividad: mountActivity, playlists: mountPlaylists, cuenta: mountAccount, ajustes: mountSettings };
 const ALIASES = { account: "cuenta", settings: "ajustes", activity: "actividad", start: "inicio" };
@@ -59,7 +59,7 @@ function bannerList() {
     list.push({ kind: "error", text: T.banners.offline });
   }
   if (state.status.configError) {
-    list.push({ kind: "error", text: T.banners.configError, detail: state.status.configError });
+    list.push({ kind: "error", text: T.banners.configError, detail: reason(state.status.configError) });
   }
   if (state.status.phase === "no-music-folder") {
     list.push({ kind: "warn", text: T.banners.noMusic });

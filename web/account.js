@@ -2,7 +2,7 @@ import { api } from "./api.js";
 import { modal } from "./dialog.js";
 import { formatDate, formatDay, formatRelative, getPath, h, replace } from "./dom.js";
 import { loadState, setAccount, store } from "./store.js";
-import { T } from "./texts.js";
+import { reason, T } from "./texts.js";
 
 const A = T.account;
 const DAY = 86_400_000;
@@ -173,7 +173,7 @@ export function mountAccount(root, params) {
           h("h2", { text: A.connectedAs(account.name) }),
           h("dl", { class: "facts" }, h("dt", { text: A.authorizedLabel }), h("dd", { text: formatDate(account.authorizedAt) }), h("dt", { text: A.expiresLabel }), h("dd", { text: `${formatDay(account.expiresAt)} (${A.expiresIn(days).toLowerCase()})` })),
           soon ? h("p", { class: "banner warn", role: "status", text: A.expiresSoon }) : undefined,
-          account.problem ? h("div", { class: "banner error" }, h("strong", { text: A.problem }), h("p", { text: account.problem })) : undefined,
+          account.problem ? h("div", { class: "banner error" }, h("strong", { text: A.problem }), h("p", { text: reason(account.problem) })) : undefined,
           blocked ? h("p", { class: "banner warn", text: A.blocked(`${formatRelative(account.blockedUntil)} (${formatDate(account.blockedUntil)})`) }) : undefined,
           h("div", { class: "actions start" }, soon ? renew : undefined, h("button", { type: "button", class: "btn", "data-focus": "signout", text: A.signOut, onclick: confirmSignOut })),
           error,

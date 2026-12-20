@@ -1,4 +1,4 @@
-import { T } from "./texts.js";
+import { inSpanish, T } from "./texts.js";
 
 export class ApiFailure extends Error {
   constructor(status, body) {
@@ -41,7 +41,7 @@ export async function request(method, path, body) {
   if (!response.ok) {
     const failure = new ApiFailure(response.status, {
       error: data?.error ?? "internal",
-      message: T.errors.codes[data?.error] ?? data?.message ?? T.errors.unknown,
+      message: inSpanish(data?.message ?? "") ?? T.errors.codes[data?.error] ?? data?.message ?? T.errors.unknown,
       path: data?.path,
       removals: data?.removals,
       retryAfterSec: data?.retryAfterSec,
