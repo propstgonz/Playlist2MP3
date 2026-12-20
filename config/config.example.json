@@ -1,5 +1,6 @@
 {
   "syncInterval": "24h",
+  "watchInterval": "30s",
   "concurrency": 2,
   "logLevel": "info",
   "timezone": "Europe/Madrid",

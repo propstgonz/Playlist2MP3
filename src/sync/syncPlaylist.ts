@@ -225,6 +225,7 @@ export async function syncPlaylist(
         removed: removals.length,
         unchanged,
         failed: 0,
+        revision: complete ? fetched.revision : undefined,
         error: undefined,
       };
     }
@@ -353,6 +354,7 @@ export async function syncPlaylist(
       removed,
       unchanged,
       failed,
+      revision: complete ? fetched.revision : undefined,
       error: undefined,
     };
   } catch (error) {

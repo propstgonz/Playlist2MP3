@@ -25,6 +25,7 @@ export function makeTrack(id: string, title: string, overrides: Partial<SpotifyT
 export function makeConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
     syncIntervalMs: 3_600_000,
+    watchIntervalMs: undefined,
     concurrency: 2,
     logLevel: "debug",
     timezone: undefined,

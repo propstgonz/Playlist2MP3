@@ -1,21 +1,27 @@
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { AppConfig } from "./types/index.js";
+import type { AppConfig, PlaylistSettings } from "./types/index.js";
 import { ConfigError, loadConfig, runtimePaths } from "./config/load.js";
 import { configureLogger, errorMessage, rootLogger } from "./utils/logger.js";
-import { abortableSleep } from "./utils/duration.js";
 import { SpotifyClient } from "./playlist/spotify.js";
 import { createPipelineOps } from "./downloader/pipeline.js";
 import { UPDATE_INTERVAL_MS, updateYtDlp } from "./downloader/updater.js";
 import { describeCycle, runCycle } from "./sync/cycle.js";
+import { PlaylistWatcher, watchPlaylists } from "./sync/watch.js";
 
 function applyLogging(config: AppConfig): void {
   configureLogger({ level: config.logLevel, timezone: config.timezone });
 }
 
+function describeWatch(config: AppConfig): string {
+  return config.watchIntervalMs === undefined
+    ? "not watching for changes in between"
+    : `watching for playlist changes every ${Math.round(config.watchIntervalMs / 1000)} s`;
+}
+
 function describeConfig(config: AppConfig): void {
   rootLogger.info(
-    `Settings: every ${Math.round(config.syncIntervalMs / 60_000)} min, concurrency ${config.concurrency}, ` +
+    `Settings: full check every ${Math.round(config.syncIntervalMs / 60_000)} min, ${describeWatch(config)}, concurrency ${config.concurrency}, ` +
       `log ${config.logLevel}, quality ${config.audioQuality}, strict matching ${config.matching.strict}` +
       (config.dryRun ? ", DRY RUN (nothing is written)" : ""),
   );
@@ -83,33 +89,37 @@ async function main(): Promise<void> {
 
   let first = true;
   let lastUpdateAt = Number.NEGATIVE_INFINITY;
+  const watcher = new PlaylistWatcher(deps.source, rootLogger);
+  const synchronize = async (only?: readonly PlaylistSettings[]): Promise<void> => {
+    if (!config.dryRun && Date.now() - lastUpdateAt >= UPDATE_INTERVAL_MS) {
+      lastUpdateAt = Date.now();
+      await updateYtDlp(rootLogger.child("yt-dlp"), controller.signal);
+    }
+    if (controller.signal.aborted) {
+      return;
+    }
+    try {
+      const summary = await runCycle(config, deps, controller.signal, only);
+      watcher.record(summary.playlists);
+      rootLogger.info(describeCycle(summary, config.dryRun));
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        rootLogger.error(`Cycle crashed unexpectedly: ${errorMessage(error)}`);
+      }
+    }
+  };
   while (!controller.signal.aborted) {
     if (!first) {
       config = await reloadConfig(paths.configFile, config);
     }
     first = false;
-    if (!config.dryRun && Date.now() - lastUpdateAt >= UPDATE_INTERVAL_MS) {
-      lastUpdateAt = Date.now();
-      await updateYtDlp(rootLogger.child("yt-dlp"), controller.signal);
-      if (controller.signal.aborted) {
-        break;
-      }
-    }
-    try {
-      const summary = await runCycle(config, deps, controller.signal);
-      rootLogger.info(describeCycle(summary, config.dryRun));
-    } catch (error) {
-      if (controller.signal.aborted) {
-        break;
-      }
-      rootLogger.error(`Cycle crashed unexpectedly: ${errorMessage(error)}`);
-    }
+    await synchronize();
     if (controller.signal.aborted) {
       break;
     }
-    rootLogger.info(`Next check in ${Math.round(config.syncIntervalMs / 60_000)} min`);
+    rootLogger.info(`Next full check in ${Math.round(config.syncIntervalMs / 60_000)} min, ${describeWatch(config)}`);
     try {
-      await abortableSleep(config.syncIntervalMs, controller.signal);
+      await watchPlaylists(config, watcher, synchronize, Date.now() + config.syncIntervalMs, controller.signal);
     } catch (error) {
       rootLogger.debug(`Wait interrupted: ${errorMessage(error)}`);
       break;

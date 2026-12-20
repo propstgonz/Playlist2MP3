@@ -24,6 +24,7 @@ export interface RandomSettings {
 
 export interface AppConfig {
   readonly syncIntervalMs: number;
+  readonly watchIntervalMs: number | undefined;
   readonly concurrency: number;
   readonly logLevel: LogLevel;
   readonly timezone: string | undefined;
@@ -76,5 +77,6 @@ export interface PlaylistSummary {
   readonly removed: number;
   readonly unchanged: number;
   readonly failed: number;
+  readonly revision?: string | undefined;
   readonly error: string | undefined;
 }

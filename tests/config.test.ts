@@ -24,6 +24,7 @@ function rejects(raw: unknown, fragment: string): void {
 test("only playlists are required and everything else has a default", () => {
   const config = parseConfig(minimal());
   assert.equal(config.syncIntervalMs, 86_400_000);
+  assert.equal(config.watchIntervalMs, 30_000);
   assert.equal(config.concurrency, 2);
   assert.equal(config.logLevel, "info");
   assert.equal(config.dryRun, false);
@@ -79,6 +80,10 @@ test("errors name the exact option that is wrong", () => {
   rejects(minimal({ concurrency: 0 }), '"concurrency"');
   rejects(minimal({ syncInterval: "10" }), '"syncInterval"');
   rejects(minimal({ syncInterval: "30s" }), '"syncInterval"');
+  rejects(minimal({ watchInterval: "5s" }), '"watchInterval"');
+  rejects(minimal({ watchInterval: "never" }), '"watchInterval"');
+  assert.equal(parseConfig(minimal({ watchInterval: "off" })).watchIntervalMs, undefined);
+  assert.equal(parseConfig(minimal({ watchInterval: "5m" })).watchIntervalMs, 300_000);
   rejects(minimal({ logLevel: "verbose" }), '"logLevel"');
   rejects(minimal({ timezone: "Mars/Olympus" }), '"timezone"');
   rejects(minimal({ audio: { quality: "999k" } }), '"audio.quality"');
