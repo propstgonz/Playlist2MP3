@@ -35,7 +35,7 @@ You'll end up with a folder named `Playlist2MP3`.
 ## Step 3 — Tell it where to save the music (`.env`)
 
 1. Copy `.env.example` and rename the copy to `.env` (with the dot, nothing after it).
-2. Open `.env` with **Notepad** and change `MUSIC_HOST_DIR` to the folder where you want your MP3s, e.g. `C:/Users/YourName/Music/Playlist`. On Windows and Mac, Docker creates it if it doesn't exist. On Linux, create it yourself and let the container write to it: `mkdir -p /path/to/music && sudo chown 1000:1000 /path/to/music`.
+2. Open `.env` with **Notepad** and change `MUSIC_HOST_DIR` to the folder where you want your MP3s, e.g. `C:/Users/YourName/Music/Playlist`. On Windows and Mac, Docker creates it if it doesn't exist. On Linux, create it yourself first (`mkdir -p /path/to/music`). The container writes as the user that owns that folder, so files stay yours (or your NAS or Jellyfin user's); if the folder belongs to root it uses uid 1000, so run `sudo chown 1000:1000 /path/to/music` in that case.
 3. Save and close.
 
 That is the only setting in `.env`. Inside the container that folder is always called `/music` — that's an internal path of the container, not a folder on your computer, and you never need to type it anywhere.
