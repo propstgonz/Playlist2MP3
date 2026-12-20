@@ -112,6 +112,22 @@ test("a .env folder that cannot be used stops the migration and leaves everythin
   }
 });
 
+test("a .env that would hide the generated file, or a folder that cannot be used, says which file to fix", async () => {
+  const cases = [
+    [{ ".env": `MUSIC_HOST_DIR=${MUSIC}\nCOMPOSE_FILE=docker-compose.yml\n` }, /COMPOSE_FILE.*\.env/],
+    [{ ".env": "MUSIC_HOST_DIR=~/Music\n" }, /MUSIC_HOST_DIR, en el archivo \.env/],
+    [{ "config/config.json": '{ "musicDir": "~/Music" }' }, /"musicDir", en config/],
+  ] as const;
+  for (const [files, message] of cases) {
+    await withTempDir(async (dir) => {
+      await project(dir, files);
+      const before = await readdir(dir);
+      await assert.rejects(prepare(dir, silent), message);
+      assert.deepEqual(await readdir(dir), before);
+    });
+  }
+});
+
 test("the folder of the example files counts as missing", async () => {
   await withTempDir(async (dir) => {
     await project(dir, {

@@ -39,7 +39,7 @@ goto fail
 echo ERROR: la preparacion ha fallado. Lee el mensaje de arriba.
 goto fail
 :fail_compose
-echo ERROR: no se pudo arrancar el servicio.
+echo ERROR: no se pudo arrancar el servicio. Si arriba dice que el puerto esta ocupado, cambia "port" en config\config.json, dentro de "web", y vuelve a ejecutar este archivo.
 :fail
 set "RC=1"
 :end
