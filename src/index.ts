@@ -2,6 +2,8 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { AppConfig, PlaylistSettings } from "./types/index.js";
 import { ConfigError, loadConfig, runtimePaths } from "./config/load.js";
+import { isMusicMounted, MUSIC_NOT_MOUNTED } from "./setup/mount.js";
+import { abortableSleep } from "./utils/duration.js";
 import { configureLogger, errorMessage, rootLogger } from "./utils/logger.js";
 import { SpotifyClient } from "./playlist/spotify.js";
 import { createPipelineOps } from "./downloader/pipeline.js";
@@ -31,6 +33,10 @@ function describeConfig(config: AppConfig): void {
   if (config.random.enabled) {
     rootLogger.info(`Random playlist: ${config.random.name} [${config.random.mode}], up to ${config.random.maxTracks} tracks`);
   }
+}
+
+function active(config: AppConfig): AppConfig {
+  return { ...config, playlists: config.playlists.filter((playlist) => playlist.enabled) };
 }
 
 async function reloadConfig(path: string, previous: AppConfig): Promise<AppConfig> {
@@ -65,10 +71,6 @@ async function main(): Promise<void> {
   rootLogger.info(`Playlist2MP3 starting (config ${paths.configFile}, music ${paths.musicDir})`);
   describeConfig(config);
 
-  const workDir = join(paths.tempDir, ".playlist2mp3-work");
-  await rm(workDir, { recursive: true, force: true });
-  await mkdir(workDir, { recursive: true });
-
   const controller = new AbortController();
   const shutdown = (signalName: string): void => {
     if (!controller.signal.aborted) {
@@ -78,6 +80,20 @@ async function main(): Promise<void> {
   };
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   process.on("SIGINT", () => shutdown("SIGINT"));
+
+  if (!(await isMusicMounted(paths.musicDir))) {
+    rootLogger.error(MUSIC_NOT_MOUNTED);
+    while (!controller.signal.aborted) {
+      await abortableSleep(config.syncIntervalMs, controller.signal).catch((error: unknown) => {
+        rootLogger.debug(`Wait interrupted: ${errorMessage(error)}`);
+      });
+    }
+    return;
+  }
+
+  const workDir = join(paths.tempDir, ".playlist2mp3-work");
+  await rm(workDir, { recursive: true, force: true });
+  await mkdir(workDir, { recursive: true });
 
   const deps = {
     source: new SpotifyClient({ logger: rootLogger.child("spotify") }),
@@ -99,7 +115,7 @@ async function main(): Promise<void> {
       return;
     }
     try {
-      const summary = await runCycle(config, deps, controller.signal, only);
+      const summary = await runCycle(active(config), deps, controller.signal, only);
       watcher.record(summary.playlists);
       rootLogger.info(describeCycle(summary, config.dryRun));
     } catch (error) {
@@ -119,7 +135,7 @@ async function main(): Promise<void> {
     }
     rootLogger.info(`Next full check in ${Math.round(config.syncIntervalMs / 60_000)} min, ${describeWatch(config)}`);
     try {
-      await watchPlaylists(config, watcher, synchronize, Date.now() + config.syncIntervalMs, controller.signal);
+      await watchPlaylists(active(config), watcher, synchronize, Date.now() + config.syncIntervalMs, controller.signal);
     } catch (error) {
       rootLogger.debug(`Wait interrupted: ${errorMessage(error)}`);
       break;
