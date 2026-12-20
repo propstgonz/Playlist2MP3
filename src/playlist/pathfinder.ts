@@ -10,11 +10,14 @@ const MAX_ATTEMPTS = 3;
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_RATE_LIMIT_WAIT_SEC = 60;
 
-export interface PathfinderContext {
+export interface SessionContext {
   readonly getAccessToken: (forceRefresh: boolean, signal?: AbortSignal) => Promise<string>;
   readonly clientTokens: ClientTokenProvider;
-  readonly hashes: QueryHashProvider;
   readonly logger: Logger;
+}
+
+export interface PathfinderContext extends SessionContext {
+  readonly hashes: QueryHashProvider;
 }
 
 interface PathfinderResponse {
@@ -37,19 +40,18 @@ function isPersistedQueryError(payload: PathfinderResponse): boolean {
   );
 }
 
-export async function pathfinderQuery(
-  context: PathfinderContext,
-  operation: PathfinderOperation,
-  variables: object,
+export async function spotifyGet(
+  context: SessionContext,
+  label: string,
+  url: string,
   signal?: AbortSignal,
-): Promise<unknown> {
+): Promise<Response> {
   let forceTokenRefresh = false;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     const accessToken = await context.getAccessToken(forceTokenRefresh, signal);
     const clientToken = await context.clientTokens.getClientToken(signal);
-    const hash = context.hashes.get(operation);
-    const response = await fetch(buildUrl(operation, variables, hash), {
+    const response = await fetch(url, {
       signal: withTimeout(signal, REQUEST_TIMEOUT_MS),
       headers: {
         ...BROWSER_HEADERS,
@@ -65,7 +67,7 @@ export async function pathfinderQuery(
       if (attempt === MAX_ATTEMPTS) {
         throw new Error(`Spotify rejected the anonymous session (status ${response.status})`);
       }
-      context.logger.debug(`${operation}: status ${response.status}, refreshing tokens`);
+      context.logger.debug(`${label}: status ${response.status}, refreshing tokens`);
       context.clientTokens.invalidate();
       forceTokenRefresh = true;
       continue;
@@ -76,14 +78,28 @@ export async function pathfinderQuery(
       if (attempt === MAX_ATTEMPTS || waitSec > MAX_RATE_LIMIT_WAIT_SEC) {
         throw new NonRetryableError(`Spotify is rate limiting this client (retry after ${waitSec}s)`);
       }
-      context.logger.debug(`${operation}: rate limited, waiting ${waitSec}s`);
+      context.logger.debug(`${label}: rate limited, waiting ${waitSec}s`);
       await abortableSleep(waitSec * 1000, signal);
       continue;
     }
     if (!response.ok) {
-      throw new Error(`Spotify ${operation} request failed with status ${response.status}`);
+      throw new Error(`Spotify ${label} request failed with status ${response.status}`);
     }
+    return response;
+  }
 
+  throw new Error(`Spotify ${label} request exhausted its attempts`);
+}
+
+export async function pathfinderQuery(
+  context: PathfinderContext,
+  operation: PathfinderOperation,
+  variables: object,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    const hash = context.hashes.get(operation);
+    const response = await spotifyGet(context, operation, buildUrl(operation, variables, hash), signal);
     const payload = (await response.json()) as PathfinderResponse;
     if (isPersistedQueryError(payload)) {
       const refreshed = await context.hashes.refresh(operation, hash, signal);
