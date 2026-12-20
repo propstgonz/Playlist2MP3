@@ -57,6 +57,14 @@ async function directoryExists(path: string): Promise<boolean> {
   }
 }
 
+function imageKey(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url;
+  }
+}
+
 async function syncCover(
   dir: string,
   url: string | undefined,
@@ -70,7 +78,7 @@ async function syncCover(
   }
   const path = join(dir, COVER_FILE);
   const exists = await fileExists(path);
-  if (exists && (owned === undefined || owned === url)) {
+  if (exists && (owned === undefined || imageKey(owned) === imageKey(url))) {
     return owned;
   }
   if (dryRun) {

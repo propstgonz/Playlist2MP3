@@ -296,6 +296,9 @@ test("the playlist cover is saved once as cover.jpg and replaced only when Spoti
     const cover = join(root, "music", "Rock", "cover.jpg");
     assert.equal(await readFile(cover, "utf8"), "image-cover-1");
     assert.deepEqual(first.images, ["cover-1"]);
+    source.lists.set("p1", { tracks: [a], unavailable: 0, complete: true, source: "full", coverUrl: "https://image-cdn-ak.spotifycdn.com/image/one" });
+    await cycle(config, source, fakeOps(), root);
+    source.lists.set("p1", { tracks: [a], unavailable: 0, complete: true, source: "full", coverUrl: "https://image-cdn-fa.spotifycdn.com/image/one" });
     const second = fakeOps();
     await cycle(config, source, second, root);
     assert.deepEqual(second.images, []);
