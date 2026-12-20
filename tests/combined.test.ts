@@ -1,13 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { AccountRequiredError } from "../src/account/account.js";
 import { renderFileName } from "../src/filesystem/paths.js";
+import { commitFile } from "../src/filesystem/files.js";
 import type { CombinedSource } from "../src/playlist/combined.js";
 import { NotPublicError } from "../src/playlist/embedPage.js";
 import { PlaylistWatcher } from "../src/sync/watch.js";
+import { runCycle } from "../src/sync/cycle.js";
 import { rootLogger } from "../src/utils/logger.js";
 import { apiEntry, apiTrack, json, quotaExceeded, withSpotify, type World } from "./fakeSpotify.js";
-import { withTempDir } from "./helpers.js";
+import { makeConfig, withTempDir } from "./helpers.js";
 
 const INTERVAL = 120_000;
 const FULL_LIST = "https://api-partner.spotify.com/";
@@ -310,3 +314,62 @@ scenario("inspects public, private and unknown playlists with few requests", asy
   });
   assert.equal(spotify.accountCalls().length - before, 2);
 });
+
+async function syncFolder(world: World, source: CombinedSource, id: string): Promise<{ readonly songs: string[]; readonly revision: string | undefined }> {
+  const root = dirname(world.secretsPath);
+  const musicDir = join(root, "music");
+  const tempDir = join(root, "tmp");
+  await mkdir(tempDir, { recursive: true });
+  const ops = {
+    resolve: async () => ({
+      candidate: { source: "ytmusic" as const, url: "u", title: "", track: "", artists: [], channel: "", album: undefined, durationSec: 200 },
+      doubtful: false,
+    }),
+    download: async (_source: unknown, dir: string, trackId: string) => {
+      const path = join(dir, `${trackId}.mp3`);
+      await writeFile(path, trackId);
+      return path;
+    },
+    tag: async () => undefined,
+    retag: async () => undefined,
+    fetchImage: async () => undefined,
+    commit: commitFile,
+  };
+  const playlists = [{ name: id, playlistId: id, url: "", mode: "mirror" as const, enabled: true }];
+  const summary = await runCycle(makeConfig({ playlists }), { source, ops, musicDir, tempDir, logger: rootLogger });
+  const names = await readdir(join(musicDir, id));
+  return { songs: names.filter((name) => name.endsWith(".mp3")).sort(), revision: summary.playlists[0]?.revision };
+}
+
+const SONG_A = "Main Artist, Feature - Song a.mp3";
+const SONG_B = "Main Artist, Feature - Song b.mp3";
+
+test("a song that leaves a private playlist is removed, but losing the account or the access removes nothing", () =>
+  withTempDir((dir) =>
+    withSpotify(dir, async (world) => {
+      const { spotify, connect, source, clock } = world;
+      const playlist = spotify.add("priv", { reachable: false });
+      const account = await connect();
+      const combined = source(account);
+      assert.deepEqual((await syncFolder(world, combined, "priv")).songs, [SONG_A, SONG_B]);
+      playlist.entries = [apiEntry("a")];
+      playlist.snapshot = "s2";
+      const attempts: (() => void | Promise<void>)[] = [
+        () => void (spotify.onApi = () => json({}, 503)),
+        () => void (spotify.onApi = () => quotaExceeded("60")),
+        () => void (spotify.onApi = (path) => (path.includes("/items") ? json({ total: 2, items: path.includes("offset=0") ? [apiEntry("a")] : [] }) : undefined)),
+        () => void (spotify.onApi = (path) => (path.includes("/items") ? json({ total: 0, items: [] }) : undefined)),
+        () => void (spotify.onApi = () => undefined, playlist.listed = false),
+      ];
+      for (const attempt of attempts) {
+        clock.now += INTERVAL;
+        await attempt();
+        assert.deepEqual((await syncFolder(world, combined, "priv")).songs, [SONG_A, SONG_B]);
+      }
+      playlist.listed = true;
+      clock.now += INTERVAL;
+      assert.deepEqual((await syncFolder(world, combined, "priv")).songs, [SONG_A]);
+      await account.logout();
+      assert.deepEqual((await syncFolder(world, combined, "priv")).songs, [SONG_A]);
+    }),
+  ));
