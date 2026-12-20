@@ -31,6 +31,7 @@ import {
 const SIGN_IN_PAGE = "/acceso";
 const PARTIALS_PREFIX = "/partials/";
 const COVER_PATH = /^\/covers\/([0-9A-Za-z]{22})\.jpg$/;
+const DAMAGED_CONFIG = "config.json has a mistake and could not be read. The previous settings keep working until it is fixed.";
 const CLOSE_GRACE_MS = 1_000;
 const MAX_CONNECTIONS = 256;
 
@@ -304,7 +305,8 @@ class WebApp {
     if (!authorized) {
       return { auth, state: undefined };
     }
-    const { raw, etag } = await this.deps.config.read();
+    const { raw, etag, damaged } = await this.deps.config.read();
+    const status = this.deps.service.status();
     const state: AppState = {
       auth,
       config: raw,
@@ -313,7 +315,7 @@ class WebApp {
       options: CONFIG_OPTIONS,
       applied: this.deps.applied,
       needsStart: this.startSettingsOf(raw),
-      status: this.deps.service.status(),
+      status: damaged === undefined || status.configError !== undefined ? status : { ...status, configError: DAMAGED_CONFIG },
     };
     return { auth, state };
   }

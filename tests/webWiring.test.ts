@@ -133,6 +133,7 @@ test("a config.json broken by hand keeps the panel open and only a known good on
     const blind = await web.call("GET", "/api/state");
     assert.equal(blind.status, 200);
     assert.deepEqual(blind.json["config"], {});
+    assert.match(String((blind.json["status"] as Record<string, unknown>)["configError"]), /config\.json has a mistake/);
     assert.equal((await web.call("GET", "/")).status, 200);
     const refused = await web.call("PUT", "/api/config", { body: { config: { playlists: [] }, etag: blind.json["etag"] } });
     assert.deepEqual([refused.status, refused.json["error"]], [409, "invalid-config"]);
@@ -146,6 +147,7 @@ test("a config.json broken by hand keeps the panel open and only a known good on
     const recovered = await web.call("GET", "/api/state");
     assert.equal(recovered.status, 200);
     assert.deepEqual(recovered.json["config"], good);
+    assert.match(String((recovered.json["status"] as Record<string, unknown>)["configError"]), /previous settings keep working/);
     const fixed = { ...good, logLevel: "debug" };
     const saved = await web.call("PUT", "/api/config", { body: { config: fixed, etag: recovered.json["etag"] } });
     assert.equal(saved.status, 200);

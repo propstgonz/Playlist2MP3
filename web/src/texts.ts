@@ -300,6 +300,8 @@ const REASONS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/is private|not found or not public|does not exist or is not public/, () => "La playlist no existe o no es pública. Hazla pública en Spotify."],
   [/rate limiting/, () => "Spotify ha pedido esperar. Se volverá a intentar solo."],
   [/kept changing while/, () => "La playlist estaba cambiando mientras se leía. Se volverá a intentar sola."],
+  [/^config\.json has a mistake and could not be read, so saving/, () => "config.json tiene un error y no se puede leer. Guardar aquí podría borrar tus playlists de la configuración: corrige el archivo a mano y recarga la página."],
+  [/^config\.json has a mistake and could not be read/, () => "config.json no se puede leer: tiene un error de formato, como una coma, una comilla o una llave de más o de menos."],
   [/could not be reached|could not be read|^Spotify answered|^Spotify .* (?:failed|returned|exhausted|carried)/, () => "Spotify no responde bien ahora mismo. Se volverá a intentar solo."],
   [/^no faithful version found among (\d+) results/, (count) => `No se ha encontrado una versión fiel entre ${count} resultados. Si te vale una parecida, desactiva «Ser estricto al buscar» en Ajustes.`],
   [/^yt-dlp .*search failed/, () => "No se ha podido buscar en YouTube. Se volverá a intentar en la próxima comprobación."],
