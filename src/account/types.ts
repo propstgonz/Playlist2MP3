@@ -14,6 +14,7 @@ export interface AccountPlaylist {
   readonly playlistId: string;
   readonly name: string;
   readonly owner: string;
+  readonly ownedBySpotify?: boolean;
   readonly isPublic: boolean | undefined;
   readonly collaborative: boolean;
   readonly total: number;
