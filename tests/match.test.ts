@@ -206,3 +206,16 @@ test("a title made of a noise word survives when the artist precedes it", () => 
   const result = evaluateCandidates(track, [candidate({ source: "youtube", title: "LSD - Audio (Official Video)", channel: "LSD", durationSec: 200 })], OPTIONS);
   assert.notEqual(result.best, undefined);
 });
+
+test("rejects a tribute act that only shows in the artist of the result", () => {
+  const track = makeTrack("q", "Bohemian Rhapsody", { artists: ["Queen"] });
+  const result = evaluateCandidates(track, [candidate({ title: "Bohemian Rhapsody", track: "Bohemian Rhapsody", artists: ["Queen Tribute Band"] })], OPTIONS);
+  assert.deepEqual(result.verdicts[0]?.rejections, ["cover version"]);
+});
+
+test("matches titles and artists written only with symbols", () => {
+  const title = evaluateCandidates(makeTrack("s", "$$$", { artists: ["XXXTENTACION"] }), [candidate({ title: "$$$", track: "$$$", artists: ["XXXTENTACION"] })], OPTIONS);
+  assert.notEqual(title.best, undefined);
+  const artist = evaluateCandidates(makeTrack("m", "Must Be the Moon", { artists: ["!!!"] }), [candidate({ title: "Must Be the Moon", artists: ["!!!"] })], OPTIONS);
+  assert.notEqual(artist.best, undefined);
+});

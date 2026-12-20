@@ -125,8 +125,14 @@ export function evaluateCandidate(
   const candidateVariants = variantsBesides(
     `${candidate.title} ${candidate.track ?? ""} ${candidate.album ?? ""}`,
     songName,
-    [...track.artists, ...candidate.artists],
+    track.artists,
   );
+  const trackArtists = new Set(track.artists.map(normalizeText));
+  for (const name of candidate.artists.map(normalizeText)) {
+    if (!trackArtists.has(name) && detectVariants(name).has("cover")) {
+      candidateVariants.add("cover");
+    }
+  }
   for (const variant of candidateVariants) {
     if (!expectedVariants.has(variant)) {
       rejections.push(`${variant} version`);
