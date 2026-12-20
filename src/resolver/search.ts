@@ -1,11 +1,8 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import type { Candidate, CandidateSource, SpotifyTrack } from "../types/index.js";
 import { errorMessage } from "../utils/logger.js";
+import { CommandError, runCommand } from "../utils/process.js";
 
-const execFileAsync = promisify(execFile);
 const SEARCH_TIMEOUT_MS = 90_000;
-const MAX_BUFFER = 32 * 1024 * 1024;
 
 export const RESULTS_PER_SOURCE = 5;
 export const COMMON_ARGS: readonly string[] = ["--js-runtimes", "node", "--no-warnings", "--no-progress"];
@@ -38,26 +35,12 @@ export type CommandRunner = (
   options: { readonly timeoutMs: number; readonly signal?: AbortSignal },
 ) => Promise<string>;
 
-function partialStdout(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null || !("stdout" in error)) {
-    return undefined;
-  }
-  const stdout = (error as { stdout: unknown }).stdout;
-  return typeof stdout === "string" && stdout.trim().startsWith("{") ? stdout : undefined;
-}
-
 export const runYtDlp: CommandRunner = async (args, options) => {
   try {
-    const result = await execFileAsync("yt-dlp", [...args], {
-      timeout: options.timeoutMs,
-      signal: options.signal,
-      maxBuffer: MAX_BUFFER,
-    });
-    return result.stdout;
+    return await runCommand("yt-dlp", args, options);
   } catch (error) {
-    const stdout = partialStdout(error);
-    if (stdout !== undefined) {
-      return stdout;
+    if (error instanceof CommandError && !error.killed && error.stdout.trim().startsWith("{")) {
+      return error.stdout;
     }
     throw error;
   }
