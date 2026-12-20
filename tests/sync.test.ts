@@ -449,69 +449,6 @@ test("a cover the user swapped in over the downloaded one survives a cover chang
   });
 });
 
-test("while the Spotify account fails, the anonymous list only adds songs, also after a restart", async () => {
-  await withTempDir(async (root) => {
-    const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
-    const lists = fakeSource({});
-    let session: "none" | "active" | "failing" = "active";
-    const source: PlaylistSource = { ...lists, accountSession: () => session };
-    const set = (tracks: readonly SpotifyTrack[], extra: Partial<PlaylistFetchResult>): void => {
-      lists.lists.set("p1", { tracks, unavailable: 0, complete: true, source: "full", revision: "r", ...extra });
-    };
-    const dir = join(root, "music", "Rock");
-    const index = async () => JSON.parse(await readFile(join(dir, ".playlist2mp3.json"), "utf8")) as { source?: string };
-    set([a, b], { origin: "account", coverUrl: "cover-account" });
-    assert.equal((await cycle(config, source, fakeOps(), root)).playlists[0]?.revision, "r");
-    assert.equal((await index()).source, "account");
-    const m3u = await readFile(join(dir, "Rock.m3u"), "utf8");
-
-    const renamed = { ...b, title: "Beta (anonymous)", position: 1 };
-    for (const [state, degraded] of [["failing", false], ["active", true]] as const) {
-      session = state;
-      set([renamed, c], { degraded, coverUrl: "cover-anonymous" });
-      const ops = fakeOps();
-      const held = (await cycle(config, source, ops, root)).playlists[0];
-      assert.deepEqual([held?.removed, held?.renamed, held?.revision], [0, 0, undefined]);
-      assert.deepEqual([ops.numbers, ops.images], [[], []]);
-      assert.deepEqual((await files(root, "Rock")).filter((f) => f.endsWith(".mp3")), ["Artist - Alpha.mp3", "Artist - Beta.mp3", "Artist - Gamma.mp3"]);
-      assert.equal(await readFile(join(dir, "Rock.m3u"), "utf8"), m3u);
-      assert.equal((await index()).source, "account");
-    }
-
-    session = "none";
-    set([b, c], {});
-    const after = (await cycle(config, source, fakeOps(), root)).playlists[0];
-    assert.deepEqual([after?.removed, after?.revision], [1, "r"]);
-    assert.equal((await index()).source, "anonymous");
-  });
-});
-
-test("a playlist that left the account library, or was never read with it, follows the normal rules", async () => {
-  for (const [first, session] of [["account", "active"], ["anonymous", "failing"]] as const) {
-    await withTempDir(async (root) => {
-      const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
-      const lists = fakeSource({});
-      const source: PlaylistSource = { ...lists, accountSession: () => session };
-      lists.lists.set("p1", { tracks: [a, b], unavailable: 0, complete: true, source: "full", origin: first });
-      await cycle(config, source, fakeOps(), root);
-      lists.lists.set("p1", { tracks: [a], unavailable: 0, complete: true, source: "full" });
-      assert.equal((await cycle(config, source, fakeOps(), root)).playlists[0]?.removed, 1);
-    });
-  }
-});
-
-test("an incomplete account list does not make the account the trusted origin", async () => {
-  await withTempDir(async (root) => {
-    const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
-    const source = fakeSource({ p1: [a] });
-    await cycle(config, source, fakeOps(), root);
-    source.lists.set("p1", { tracks: [a, b], unavailable: 0, complete: false, source: "full", origin: "account" });
-    await cycle(config, source, fakeOps(), root);
-    const text = await readFile(join(root, "music", "Rock", ".playlist2mp3.json"), "utf8");
-    assert.equal((JSON.parse(text) as { source?: string }).source, "anonymous");
-  });
-});
-
 test("a full cycle skips paused playlists and leaves their files alone", async () => {
   await withTempDir(async (root) => {
     const source = fakeSource({ p1: [a, b], p2: [a] });

@@ -1,4 +1,4 @@
-import type { PlaylistOrigin, TrackStage } from "../types/index.js";
+import type { TrackStage } from "../types/index.js";
 
 export type ServicePhase = "starting" | "syncing" | "watching" | "waiting-for-playlists" | "no-music-folder" | "stopping";
 
@@ -21,7 +21,6 @@ export interface PlaylistStatus {
   readonly name: string;
   readonly playlistId: string;
   readonly syncing: boolean;
-  readonly origin: PlaylistOrigin | undefined;
   readonly total: number | undefined;
   readonly unavailable: number | undefined;
   readonly pending: number;
@@ -55,7 +54,6 @@ export interface SyncReporter {
   playlistRead(
     name: string,
     read: {
-      readonly origin: PlaylistOrigin;
       readonly total: number;
       readonly unavailable: number;
       readonly pending: number;

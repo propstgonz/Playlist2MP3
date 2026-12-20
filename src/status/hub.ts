@@ -1,4 +1,4 @@
-import type { AppConfig, PlaylistOrigin } from "../types/index.js";
+import type { AppConfig } from "../types/index.js";
 import { errorMessage, type Logger } from "../utils/logger.js";
 import type {
   PlaylistStatus,
@@ -23,7 +23,6 @@ function newEntry(name: string, playlistId: string): Entry {
     name,
     playlistId,
     syncing: false,
-    origin: undefined,
     total: undefined,
     unavailable: undefined,
     pending: 0,
@@ -107,15 +106,14 @@ export class StatusHub implements SyncReporter {
   playlistRead(
     name: string,
     read: {
-      readonly origin: PlaylistOrigin;
       readonly total: number;
       readonly unavailable: number;
       readonly pending: number;
       readonly removalsHeld: boolean;
     },
   ): void {
-    const { origin, total, unavailable, pending, removalsHeld } = read;
-    this.update(name, { origin, total, unavailable, pending, removalsHeld, checkedAt: Date.now(), checkError: undefined, failures: [] });
+    const { total, unavailable, pending, removalsHeld } = read;
+    this.update(name, { total, unavailable, pending, removalsHeld, checkedAt: Date.now(), checkError: undefined, failures: [] });
   }
 
   trackStarted(playlist: string, track: { readonly trackId: string; readonly label: string }): void {

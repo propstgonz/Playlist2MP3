@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { AppConfig, PlaylistOrigin, PlaylistSummary, SpotifyTrack, SyncMode } from "../types/index.js";
+import type { AppConfig, PlaylistSummary, SpotifyTrack, SyncMode } from "../types/index.js";
 import { errorMessage, type Logger } from "../utils/logger.js";
 import { runWithSemaphore, type Semaphore } from "../utils/concurrency.js";
 import { fileInDir, playlistDir, sanitizeSegment } from "../filesystem/paths.js";
@@ -51,9 +51,7 @@ export interface FolderPlan {
   readonly dir: string;
   readonly fetched: PlaylistFetchResult;
   readonly tracks: readonly SpotifyTrack[];
-  readonly origin: PlaylistOrigin;
   readonly complete: boolean;
-  readonly held: boolean;
   readonly listIsStale: boolean;
   readonly loaded: LoadedManifest;
   readonly plan: SyncPlan;
@@ -188,15 +186,10 @@ export async function planFolder(
   }
   const diskFiles = exists ? await listMp3Files(dir) : [];
 
-  const origin = fetched.origin ?? "anonymous";
-  const accountFailing = fetched.degraded === true || deps.source.accountSession?.() === "failing";
-  const held = loaded.source === "account" && origin === "anonymous" && accountFailing;
   const listIsCurrent = fetched.source === "full" || target.maxTracks !== undefined;
-  const complete = !held && ((fetched.complete && listIsCurrent) || tracks.length < fetched.tracks.length);
-  const listIsStale = held || fetched.source === "embed";
-  if (held) {
-    logger.warn("This playlist is normally read with your Spotify account, which is not answering. Until it does, songs are only added.");
-  } else if (!complete) {
+  const complete = (fetched.complete && listIsCurrent) || tracks.length < fetched.tracks.length;
+  const listIsStale = fetched.source === "embed";
+  if (!complete) {
     logger.warn("The track list may be incomplete or out of date. Nothing will be removed this cycle.");
   }
 
@@ -209,7 +202,7 @@ export async function planFolder(
     fileNameTemplate,
     renames: !listIsStale,
   });
-  return { dir, fetched, tracks, origin, complete, held, listIsStale, loaded, plan };
+  return { dir, fetched, tracks, complete, listIsStale, loaded, plan };
 }
 
 export async function syncPlaylist(
@@ -229,7 +222,7 @@ async function syncFolder(target: SyncTarget, deps: SyncDeps, signal?: AbortSign
   const dryRun = config.dryRun;
 
   try {
-    const { dir, fetched, tracks, origin, complete, held, listIsStale, loaded, plan } = await planFolder(
+    const { dir, fetched, tracks, complete, listIsStale, loaded, plan } = await planFolder(
       target,
       { ...deps, logger },
       config.fileName,
@@ -247,11 +240,10 @@ async function syncFolder(target: SyncTarget, deps: SyncDeps, signal?: AbortSign
     const renames = plan.actions.flatMap((a) => (a.kind === "rename" ? [a] : []));
     const removals = plan.actions.flatMap((a) => (a.kind === "remove" ? [a] : []));
     reporter?.playlistRead(target.name, {
-      origin,
       total: tracks.length,
       unavailable: fetched.unavailable,
       pending: downloads.length,
-      removalsHeld: held || plan.removalsBlocked > 0,
+      removalsHeld: plan.removalsBlocked > 0,
     });
     const adopted = plan.actions.filter((a) => a.kind === "keep" && a.adopted).length;
     const unchanged = plan.actions.filter((a) => a.kind === "keep").length;
@@ -274,7 +266,7 @@ async function syncFolder(target: SyncTarget, deps: SyncDeps, signal?: AbortSign
       logger.info(
         `[dry run] ${downloads.length} to download, ${renames.length} to rename, ${removals.length} to remove, ${unchanged} unchanged (${adopted} adopted), ${retagIds.length} to retag`,
       );
-      await syncCover(dir, `${sanitizeSegment(target.name)}.jpg`, held ? undefined : fetched.coverUrl, loaded, true, deps.ops, logger);
+      await syncCover(dir, `${sanitizeSegment(target.name)}.jpg`, fetched.coverUrl, loaded, true, deps.ops, logger);
       return {
         name: target.name,
         total: tracks.length,
@@ -291,12 +283,11 @@ async function syncFolder(target: SyncTarget, deps: SyncDeps, signal?: AbortSign
 
     const manifest = new Map(plan.manifest);
     const tags = new Map(loaded.tags);
-    const source = complete && tracks.length > 0 ? origin : loaded.source;
     let coverState: CoverState = { cover: loaded.cover, coverHash: loaded.coverHash };
     let saving: Promise<unknown> = Promise.resolve();
     const persist = (): Promise<unknown> => {
       const write = (): Promise<boolean> =>
-        writeIfChanged(manifestPath(dir), serializeManifest(manifest, { tags, source, ...coverState }));
+        writeIfChanged(manifestPath(dir), serializeManifest(manifest, { tags, ...coverState }));
       saving = saving.then(write, write);
       return saving;
     };
@@ -428,11 +419,9 @@ async function syncFolder(target: SyncTarget, deps: SyncDeps, signal?: AbortSign
       logger.info(`${skipped} songs were not downloaded because the settings changed meanwhile`);
     }
 
-    if (!held) {
-      await writeIfChanged(join(dir, `${sanitizeSegment(target.name)}.m3u`), buildM3u(tracks, manifest));
-      coverState = await syncCover(dir, `${sanitizeSegment(target.name)}.jpg`, fetched.coverUrl, coverState, false, deps.ops, logger);
-      await persist();
-    }
+    await writeIfChanged(join(dir, `${sanitizeSegment(target.name)}.m3u`), buildM3u(tracks, manifest));
+    coverState = await syncCover(dir, `${sanitizeSegment(target.name)}.jpg`, fetched.coverUrl, coverState, false, deps.ops, logger);
+    await persist();
 
     logger.info(
       `Done: ${downloaded} downloaded, ${renamed} renamed, ${removed} removed, ${unchanged} unchanged, ${failed} failed`,
