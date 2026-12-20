@@ -346,7 +346,7 @@ main:focus {
   flex: 1 1 20rem;
 }
 
-.banner-detail {
+.banner > .banner-detail {
   font-weight: 400;
   flex-basis: 100%;
   opacity: 0.9;
