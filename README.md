@@ -64,7 +64,7 @@ Only these settings need you to run `start.cmd` or `./start.sh` again, because t
 - **Music folder** (`musicDir`)
 - **Port** of the page (`web.port`)
 - **Access from the network** (`web.lan`)
-- **Turning the page off or on** (`web.enabled`). The page does not flag this one as pending. If you turn it off, the only way back is to set `"web": { "enabled": true }` in `config/config.json` by hand and run the start file again.
+- **Turning the page off or on** (`web.enabled`). If you turn it off, the only way back is to set `"web": { "enabled": true }` in `config/config.json` by hand and run the start file again.
 
 ### What is safe to click
 
