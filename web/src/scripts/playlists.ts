@@ -1,8 +1,8 @@
 import type { InspectedPlaylist } from "../../../src/web/api.js";
 import { T } from "../texts.js";
 import { canonicalUrl, isObject, spotifyImage, type Json } from "../lib/config.js";
-import { ApiFailure, ask, byId, call, saveConfig } from "./api.js";
-import { refresh } from "./live.js";
+import { ApiFailure, ask, byId, call, flash, saveConfig } from "./api.js";
+import { refresh, refreshAndWait } from "./live.js";
 
 const P = T.playlists;
 
@@ -52,6 +52,21 @@ function show(node: HTMLElement | null, visible: boolean): void {
   }
 }
 
+function markInvalid(input: HTMLElement, invalid: boolean): void {
+  if (invalid) {
+    input.setAttribute("aria-invalid", "true");
+  } else {
+    input.removeAttribute("aria-invalid");
+  }
+}
+
+function focusRow(id: string, action: string, fallbackIndex?: number): void {
+  const holders = rows();
+  const holder = holders.find((row) => row.dataset["id"] === id) ?? (fallbackIndex === undefined ? undefined : holders[Math.min(fallbackIndex, holders.length - 1)]);
+  const target = holder?.querySelector<HTMLElement>(`[data-action="${action}"]`) ?? byId("list-title");
+  target?.focus();
+}
+
 function errorText(failure: unknown): string {
   return failure instanceof ApiFailure ? failure.message : T.errors.unknown;
 }
@@ -83,6 +98,8 @@ function setupAdd(): void {
     }
     show(problem, false);
     addError.textContent = "";
+    markInvalid(link, false);
+    markInvalid(folder, false);
   };
 
   const setCover = (url: string | undefined): void => {
@@ -146,6 +163,7 @@ function setupAdd(): void {
         problem.textContent = errorText(failure);
         show(problem, true);
       }
+      markInvalid(link, true);
     }
   };
 
@@ -190,7 +208,7 @@ function setupAdd(): void {
         reset();
         const added = byId("pl-added");
         if (added !== null) {
-          added.textContent = outcome.syncing ? P.addedLater(name) : P.added(name);
+          added.textContent = outcome.dryRun ? P.addedDry(name) : outcome.syncing ? P.addedLater(name) : P.added(name);
           added.hidden = false;
         }
         refresh();
@@ -198,6 +216,7 @@ function setupAdd(): void {
       })
       .catch((failure: unknown) => {
         addError.textContent = `${P.failedToSave} ${errorText(failure)}`;
+        markInvalid(folder, true);
         folder.focus();
       })
       .finally(() => {
@@ -224,7 +243,7 @@ function targetOf(button: HTMLElement): Target | undefined {
 async function save(mutate: (config: Json) => void): Promise<boolean> {
   const outcome = await saveConfig(mutate);
   if (outcome.saved) {
-    refresh();
+    await refreshAndWait();
   }
   return outcome.saved;
 }
@@ -255,6 +274,7 @@ function setupEdit(): (target: Target) => void {
     const nextName = name.value.trim();
     const nextMode = checkedMode("edit-mode");
     error.textContent = "";
+    markInvalid(name, false);
     submit.disabled = true;
     save((config) => {
       const entry = findEntry(config, target);
@@ -269,10 +289,13 @@ function setupEdit(): (target: Target) => void {
       .then((saved) => {
         if (saved) {
           dialog.close();
+          focusRow(target.id, "edit");
+          flash(P.savedEdit(nextName));
         }
       })
       .catch((failure: unknown) => {
         error.textContent = errorText(failure);
+        markInvalid(name, true);
         name.focus();
       })
       .finally(() => {
@@ -283,6 +306,7 @@ function setupEdit(): (target: Target) => void {
     current = target;
     name.value = target.name;
     error.textContent = "";
+    markInvalid(name, false);
     for (const radio of form.querySelectorAll<HTMLInputElement>('input[name="edit-mode"]')) {
       radio.checked = radio.value === target.mode;
     }
@@ -327,6 +351,11 @@ export function setupPlaylists(): void {
           delete entry["enabled"];
         }
       })
+        .then((saved) => {
+          if (saved) {
+            flash(target.enabled ? P.pausedDone(target.name) : P.resumedDone(target.name));
+          }
+        })
         .catch(report)
         .finally(() => {
           document.getElementById(button.id)?.removeAttribute("aria-disabled");
@@ -342,9 +371,17 @@ export function setupPlaylists(): void {
         if (!confirmed) {
           return;
         }
+        const position = rows().findIndex((row) => row.dataset["id"] === target.id);
         save((config) => {
           config["playlists"] = entries(config).filter((entry) => !sameEntry(entry, target));
-        }).catch(report);
+        })
+          .then((saved) => {
+            if (saved) {
+              focusRow("", "edit", position);
+              flash(P.removed(target.name));
+            }
+          })
+          .catch(report);
       });
     }
   });

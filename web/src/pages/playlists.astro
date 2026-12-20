@@ -49,7 +49,7 @@ const mode = defaultMode(state?.config, state?.defaults);
           <div class="add-options" id="pl-options" hidden>
             <div class="field">
               <label class="field-label" for="pl-folder">{P.folderLabel}</label>
-              <input id="pl-folder" type="text" autocomplete="off" required aria-describedby="pl-folder-help" />
+              <input id="pl-folder" type="text" autocomplete="off" required aria-describedby="pl-folder-help pl-add-error" />
               <p class="help" id="pl-folder-help">{P.folderHelp}</p>
             </div>
             <ModeChoice name="add-mode" checked={mode} />
@@ -62,7 +62,7 @@ const mode = defaultMode(state?.config, state?.defaults);
       </section>
 
       <section class="card" aria-labelledby="list-title">
-        <h2 id="list-title">{P.listTitle}</h2>
+        <h2 id="list-title" tabindex="-1">{P.listTitle}</h2>
         <div data-live="/partials/playlists" id="pl-list"><PlaylistList /></div>
       </section>
     </div>
@@ -74,7 +74,7 @@ const mode = defaultMode(state?.config, state?.defaults);
       <div class="dialog-body stack">
         <div class="field">
           <label class="field-label" for="edit-name">{P.folderLabel}</label>
-          <input id="edit-name" type="text" autocomplete="off" required aria-describedby="edit-name-help" />
+          <input id="edit-name" type="text" autocomplete="off" required aria-describedby="edit-name-help edit-error" />
           <p class="help" id="edit-name-help">{P.folderHelp}</p>
         </div>
         <p class="banner warn" id="edit-rename" hidden>{P.renameWarning}</p>

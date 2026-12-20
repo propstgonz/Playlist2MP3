@@ -96,6 +96,7 @@ export interface SaveOutcome {
   readonly merged: boolean;
   readonly needsStart: readonly StartSetting[];
   readonly syncing: boolean;
+  readonly dryRun: boolean;
 }
 
 export function getState(): Promise<AppState> {
@@ -115,14 +116,14 @@ export async function saveConfig(mutate: (config: Json) => void, baseEtag?: stri
     try {
       const result = await call<SaveResponse>("PUT", "/api/config", confirmed ? { config, etag: state.etag, confirmRemovals: true } : { config, etag: state.etag });
       document.body.dataset["etag"] = result.etag;
-      return { saved: true, merged, needsStart: result.needsStart, syncing: state.status.phase === "syncing" };
+      return { saved: true, merged, needsStart: result.needsStart, syncing: state.status.phase === "syncing", dryRun: config["dryRun"] === true };
     } catch (failure) {
       if (!(failure instanceof ApiFailure)) {
         throw failure;
       }
       if (failure.code === "confirm-removals") {
         if (!(await confirmRemovals(failure.detail.removals ?? []))) {
-          return { saved: false, merged, needsStart: [], syncing: false };
+          return { saved: false, merged, needsStart: [], syncing: false, dryRun: false };
         }
         confirmed = true;
       } else if (failure.code === "conflict") {
@@ -141,5 +142,11 @@ export function flash(message: string, tone: "ok" | "bad" = "ok"): void {
   if (node !== null) {
     node.className = `flash ${tone}`;
     node.textContent = message;
+    setTimeout(() => {
+      if (node.textContent === message) {
+        node.textContent = "";
+        node.className = "flash";
+      }
+    }, 8000);
   }
 }
