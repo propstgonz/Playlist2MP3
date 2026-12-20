@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { isIPv4 } from "node:net";
+import { LoginError, type LoginProblem } from "../account/account.js";
 import type { LoginResult } from "../account/types.js";
 import { ConfigConflictError } from "../config/store.js";
 import { CONFIG_DEFAULTS, CONFIG_OPTIONS, ConfigError, extractPlaylistId, parseConfig } from "../config/schema.js";
@@ -394,27 +395,28 @@ class WebApp {
     return `${this.publicAddress()}/callback`;
   }
 
-  private async completeLogin(result: LoginResult): Promise<boolean> {
+  private async completeLogin(result: LoginResult): Promise<LoginProblem | undefined> {
     try {
       await this.deps.account.completeLogin(result);
-      return true;
+      return undefined;
     } catch (error) {
       const secrets = [result.code, result.state].filter((value) => value !== undefined && value !== "");
       const reason = secrets.reduce<string>((text, secret) => text.replaceAll(secret ?? "", "***"), errorMessage(error));
       this.deps.log.warn(`The Spotify account was not connected: ${reason}`);
-      return false;
+      return error instanceof LoginError ? error.problem : "failed";
     }
   }
 
   private async finishLogin({ response, query }: Exchange): Promise<void> {
-    const connected = await this.completeLogin(loginResult(query));
-    sendRedirect(response, connected ? "/#/account" : "/#/account?error=login-failed");
+    const problem = await this.completeLogin(loginResult(query));
+    sendRedirect(response, problem === undefined ? "/#/account" : `/#/account?error=${problem}`);
   }
 
   private async finishPastedLogin({ request, response }: Exchange): Promise<void> {
     const result = parsePastedCallback(requiredText(await readJsonObject(request), "url"));
-    if (!(await this.completeLogin(result))) {
-      throw new HttpError(400, "login-failed", "Spotify did not connect the account. Start again.");
+    const problem = await this.completeLogin(result);
+    if (problem !== undefined) {
+      throw new HttpError(400, "login-failed", "Spotify did not connect the account. Start again.", { reason: problem });
     }
     sendJson(response, 200, this.deps.account.state());
   }
@@ -424,7 +426,12 @@ class WebApp {
     sendEmpty(response, 204);
   }
 
-  private syncNow({ response }: Exchange): void {
+  private async syncNow({ response }: Exchange): Promise<void> {
+    try {
+      await this.deps.service.applyConfig();
+    } catch (error) {
+      this.deps.log.warn(`The configuration could not be read again: ${errorMessage(error)}`);
+    }
     this.deps.service.syncNow();
     sendEmpty(response, 202);
   }

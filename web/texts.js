@@ -97,6 +97,7 @@ export const T = {
     add: "Añadir playlist",
     adding: "Añadiendo...",
     added: (name) => `Añadida: ${name}.`,
+    addedLater: (name) => `Añadida: ${name}. Empezará cuando acabe la sincronización en curso.`,
     already: "Ya tienes esta playlist añadida.",
     accountNeeded: "No se puede leer. Si es privada, conecta tu cuenta de Spotify.",
     accountNeededLink: "Ir a la cuenta",
@@ -154,7 +155,7 @@ export const T = {
       advanced: "Avanzado",
     },
     fields: {
-      musicDir: { label: "Carpeta de música", help: "Carpeta de tu ordenador donde se guardan los MP3.", placeholder: "C:/Users/TuNombre/Music/Playlist" },
+      musicDir: { label: "Carpeta de música", help: "Carpeta de tu ordenador donde se guardan los MP3. Si la cambias, mueve tú las carpetas que ya tienes: si no, se descarga todo otra vez.", placeholder: "C:/Users/TuNombre/Music/Playlist" },
       watchInterval: { label: "Vigilar cambios cada", help: "Cada cuánto se pregunta a Spotify si una playlist pública ha cambiado. Si la desactivas, solo se mira en la comprobación completa." },
       "spotify.watchInterval": { label: "Vigilar playlists privadas cada", help: "Cada cuánto se miran las playlists que necesitan tu cuenta de Spotify." },
       syncInterval: { label: "Comprobación completa cada", help: "Cada cuánto se revisa todo, haya cambiado o no. Aquí también se vuelve a leer la configuración." },
@@ -202,7 +203,13 @@ export const T = {
     signOutConfirm: "Cerrar sesión",
     expiredTitle: (name) => `El permiso de ${name} ha caducado`,
     expiredText: "Mientras tanto, las playlists privadas no se actualizan. No se borra nada. Inicia sesión otra vez para seguir.",
-    loginFailed: "No se ha podido completar el inicio de sesión. Inténtalo de nuevo.",
+    loginErrors: {
+      failed: "No se ha podido completar el inicio de sesión. Inténtalo de nuevo.",
+      link: "Ese inicio de sesión ya se había usado o tiene más de 10 minutos. Empieza otra vez desde esta página.",
+      denied: "No diste permiso en la página de Spotify. Inténtalo de nuevo y pulsa Aceptar.",
+      "client-id": "Spotify no reconoce el Client ID. Cópialo otra vez desde tu aplicación.",
+      "not-allowed": "Spotify no deja entrar a este usuario. Quien creó la aplicación necesita Premium y tiene que añadir a este usuario en User Management.",
+    },
     changeId: "Cambiar el Client ID",
     needsApp: "Primero hay que crear una pequeña aplicación en Spotify. Se hace una sola vez.",
     notes: {

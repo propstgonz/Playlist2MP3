@@ -143,8 +143,8 @@ export function mountAccount(root, params) {
   function render() {
     const account = store.state.account;
     const kids = [];
-    if (params.get("error") === "login-failed") {
-      kids.push(h("p", { class: "banner error", role: "alert", text: A.loginFailed }));
+    if (params.has("error")) {
+      kids.push(h("p", { class: "banner error", role: "alert", text: A.loginErrors[params.get("error")] ?? A.loginErrors.failed }));
     }
     const error = h("p", { class: "error", role: "alert" });
     if (account.status === "none") {
