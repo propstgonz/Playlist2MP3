@@ -188,3 +188,21 @@ test("an auto-generated Topic channel counts as official for artists starting wi
   const score = (c: Candidate): number | undefined => result.verdicts.find((v) => v.candidate === c)?.score;
   assert.equal((score(topic) ?? 0) - (score(plain) ?? 0), 5);
 });
+
+test("matches titles written only in brackets", () => {
+  const track = makeTrack("nice", "(Nice Dream)", { artists: ["Radiohead"], durationMs: 233_000 });
+  const result = evaluateCandidates(track, [candidate({ title: "(Nice Dream)", track: "(Nice Dream)", artists: ["Radiohead"], durationSec: 233 })], OPTIONS);
+  assert.notEqual(result.best, undefined);
+});
+
+test("a band whose name is a variant word is not taken for a variant", () => {
+  const track = makeTrack("lc", "Lightning Crashes", { artists: ["LIVE"], durationMs: 325_000 });
+  const result = evaluateCandidates(track, [candidate({ source: "youtube", title: "LIVE - Lightning Crashes (Official Music Video)", channel: "LIVE", durationSec: 325 })], OPTIONS);
+  assert.notEqual(result.best, undefined);
+});
+
+test("a title made of a noise word survives when the artist precedes it", () => {
+  const track = makeTrack("lsd", "Audio", { artists: ["LSD", "Sia"], durationMs: 200_000 });
+  const result = evaluateCandidates(track, [candidate({ source: "youtube", title: "LSD - Audio (Official Video)", channel: "LSD", durationSec: 200 })], OPTIONS);
+  assert.notEqual(result.best, undefined);
+});
