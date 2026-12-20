@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -34,6 +34,7 @@ interface World {
   readonly polled: string[];
   readonly phases: string[];
   gate: Promise<void> | undefined;
+  revisionGate: Promise<void> | undefined;
   resolving: () => void;
   musicReady: () => Promise<boolean>;
   session: "none" | "active" | "failing";
@@ -77,6 +78,7 @@ async function withWorld(config: object | string | undefined, fn: (world: World)
       },
       getRevision: async (id) => {
         polled.push(id);
+        await world.revisionGate;
         return read(id).revision ?? "";
       },
       findRandomPlaylist: async () => ({ playlistId: "random", name: "Mix" }),
@@ -119,6 +121,7 @@ async function withWorld(config: object | string | undefined, fn: (world: World)
     const world: World = {
       root, service, store, lists, reads, polled, phases, save,
       gate: undefined,
+      revisionGate: undefined,
       resolving: () => undefined,
       musicReady: async () => true,
       session: "none",
@@ -220,9 +223,9 @@ test("saving while songs download lets them finish, and no change is lost", asyn
     world.start();
     await downloading;
     await world.save({ playlists: [entry("Rock", ROCK), entry("Jazz", JAZZ)] });
-    const first = world.service.applyConfig();
+    await world.service.applyConfig();
     await world.save({ playlists: [entry("Pop", POP), entry("Jazz", JAZZ, { enabled: false })] });
-    await Promise.all([first, world.service.applyConfig(), world.service.applyConfig()]);
+    await Promise.all([world.service.applyConfig(), world.service.applyConfig()]);
     assert.deepEqual(world.service.status().playlists.map((p) => p.name), ["Rock"]);
     assert.equal(world.service.status().active.length > 0, true);
     release();
@@ -264,6 +267,48 @@ test("paused and removed playlists are neither read nor watched and keep their f
     assert.deepEqual(await world.songs("Jazz"), ["Artist - Alpha.mp3"]);
     assert.deepEqual(world.service.status().playlists.map((p) => p.name), ["Rock", "Pop"]);
   });
+});
+
+test("a change on Spotify is synchronized between full checks, only for that playlist", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    await withWorld({ watchInterval: "10s", playlists: [entry("Rock", ROCK), entry("Jazz", JAZZ)] }, async (world) => {
+      world.start();
+      await world.until(watching);
+      world.lists.set(ROCK, list([b, c]));
+      mock.timers.tick(10_000);
+      await world.until((s) => watching(s) && world.reads.length === 3);
+      assert.deepEqual(world.reads.slice(2), [ROCK]);
+      assert.deepEqual(await world.songs("Rock"), ["Artist - Beta.mp3", "Artist - Gamma.mp3"]);
+    });
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a playlist removed while it was being checked for changes is not synchronized with the old settings", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    await withWorld({ watchInterval: "10s", playlists: [entry("Rock", ROCK)] }, async (world) => {
+      world.start();
+      await world.until(watching);
+      let release = (): void => undefined;
+      world.revisionGate = new Promise((resolve) => (release = resolve));
+      world.lists.set(ROCK, list([c]));
+      mock.timers.tick(10_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      const polledWhileSaving = [...world.polled];
+      await world.save({ watchInterval: "10s", playlists: [entry("Jazz", JAZZ)] });
+      await world.service.applyConfig();
+      release();
+      assert.deepEqual(polledWhileSaving, [ROCK]);
+      await world.until((s) => watching(s) && s.playlists[0]?.syncedAt !== undefined);
+      assert.deepEqual(world.reads, [ROCK, JAZZ]);
+      assert.deepEqual(await world.songs("Rock"), ["Artist - Alpha.mp3", "Artist - Beta.mp3"]);
+    });
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test("saving or asking for a sync leaves the random folder alone unless its own settings changed", async () => {

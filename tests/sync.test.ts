@@ -7,6 +7,7 @@ import type { PipelineOps } from "../src/downloader/pipeline.js";
 import type { PlaylistFetchResult, PlaylistSource } from "../src/playlist/spotify.js";
 import { commitFile } from "../src/filesystem/files.js";
 import { describeCycle, runCycle } from "../src/sync/cycle.js";
+import { previewRemovals } from "../src/sync/preview.js";
 import { rootLogger } from "../src/utils/logger.js";
 import { makeConfig, makeTrack, withTempDir } from "./helpers.js";
 
@@ -508,5 +509,35 @@ test("an incomplete account list does not make the account the trusted origin", 
     await cycle(config, source, fakeOps(), root);
     const text = await readFile(join(root, "music", "Rock", ".playlist2mp3.json"), "utf8");
     assert.equal((JSON.parse(text) as { source?: string }).source, "anonymous");
+  });
+});
+
+test("a full cycle skips paused playlists and leaves their files alone", async () => {
+  await withTempDir(async (root) => {
+    const source = fakeSource({ p1: [a, b], p2: [a] });
+    const both = playlists(["Rock", "p1"], ["Jazz", "p2"]);
+    await cycle(makeConfig({ playlists: both }), source, fakeOps(), root);
+    const before = await files(root, "Rock");
+    source.lists.set("p1", { tracks: [c], unavailable: 0, complete: true, source: "full" });
+    const paused = both.map((entry) => ({ ...entry, enabled: entry.name !== "Rock" }));
+    const summary = await cycle(makeConfig({ playlists: paused }), source, fakeOps(), root);
+    assert.deepEqual(summary.playlists.map((p) => p.name), ["Jazz"]);
+    assert.deepEqual(await files(root, "Rock"), before);
+  });
+});
+
+test("a removal preview does not clean up, set aside or rebuild anything in the folder", async () => {
+  await withTempDir(async (root) => {
+    const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
+    const source = fakeSource({ p1: [a, b], p2: [c] });
+    await cycle(config, source, fakeOps(), root);
+    const dir = join(root, "music", "Rock");
+    await writeFile(join(dir, "Artist - Gamma.mp3.playlist2mp3-tmp"), "half");
+    await writeFile(join(dir, ".playlist2mp3.json"), "{ broken");
+    const before = await files(root, "Rock");
+    const next = makeConfig({ playlists: playlists(["Rock", "p2"]) });
+    assert.deepEqual(await previewRemovals(config, next, { source, musicDir: join(root, "music"), logger: rootLogger }), []);
+    assert.deepEqual(await files(root, "Rock"), before);
+    assert.equal(await readFile(join(dir, ".playlist2mp3.json"), "utf8"), "{ broken");
   });
 });
