@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/propstgonz/Playlist2MP3/actions/workflows/ci.yml/badge.svg)](https://github.com/propstgonz/Playlist2MP3/actions/workflows/ci.yml)
 
-A small background program that keeps folders on your computer full of MP3s from your Spotify playlists. You give it playlist links, and it takes care of everything else: it checks Spotify regularly, downloads the songs that are missing, and (if you want) deletes the ones you removed from the playlist, so each folder is an exact copy.
+A small background program that keeps folders on your computer full of MP3s from your Spotify playlists. You give it playlist links, and it takes care of everything else: it notices within seconds when you change a playlist on Spotify, downloads the songs that are missing, and (if you want) deletes the ones you removed from the playlist, so each folder is an exact copy.
 
 It works hard to download **the same version you hear on Spotify**: it looks on YouTube Music first, checks the duration, artist and title, and refuses live versions, covers, remixes, karaoke, sped-up edits and similar unless the Spotify track itself is one of those.
 
@@ -75,8 +75,8 @@ Open the folder you set as `MUSIC_HOST_DIR`: you'll see one subfolder per playli
 
 ## Everyday use
 
-- **Add or remove a playlist:** edit `config/config.json`. There's no need to restart: the file is read again at the start of every check. If you made a mistake in the file, the log tells you exactly where, and the previous settings keep working.
-- **Apply a change right now** instead of waiting for the next check: `docker compose restart`
+- **Add or remove a playlist:** edit `config/config.json`. There's no need to restart: the file is read again at the start of every full check. If you made a mistake in the file, the log tells you exactly where, and the previous settings keep working.
+- **Apply a change right now** instead of waiting for the next full check: `docker compose restart`
 - **Stop it:** `docker compose down` — **start it again:** `docker compose up -d`
 - **See what it's doing in detail:** set `"logLevel": "debug"`. For every song you'll see which YouTube results were considered, their score, and why each one was accepted or rejected.
 
@@ -87,6 +87,7 @@ Everything is optional except `playlists`. Values shown are the defaults.
 ```json
 {
   "syncInterval": "24h",
+  "watchInterval": "30s",
   "concurrency": 2,
   "logLevel": "info",
   "timezone": "Europe/Madrid",
@@ -103,7 +104,8 @@ Everything is optional except `playlists`. Values shown are the defaults.
 
 | Option | What it does |
 |---|---|
-| `syncInterval` | How often it checks Spotify: `30m`, `6h`, `1d`... (between `1m` and `20d`). |
+| `watchInterval` | How often it asks Spotify whether a playlist changed (`10s` to `20d`, or `off`). It is one tiny request per playlist; only a playlist that changed is synchronized, right away. |
+| `syncInterval` | How often it does a full check of everything, changed or not: `30m`, `6h`, `1d`... (between `1m` and `20d`). This is also when songs that could not be downloaded are retried and `config.json` is read again. |
 | `concurrency` | How many songs are downloaded at the same time, across all playlists (1–16). |
 | `logLevel` | `debug` shows every detail; `info`, `warn`, `error` show less. |
 | `timezone` | Time zone for the log timestamps, e.g. `Europe/Madrid`. Default: UTC. |
@@ -127,6 +129,7 @@ Everything is optional except `playlists`. Values shown are the defaults.
 - **Each playlist is one album in your music player.** Every MP3 is tagged with the playlist name as album, "Various Artists" as album artist and its Spotify position as track number, which is updated when you reorder the playlist (only the moved songs are retagged, nothing is downloaded again). The song's real Spotify album is kept in a `SPOTIFY_ALBUM` tag. MP3s already in the folder are retagged once.
 - **Playlist cover.** The Spotify playlist image is saved next to the m3u as `<playlist name>.jpg`. Jellyfin uses that file as the album image even when the folder holds a `Folder.jpg` made by Windows. It is updated when you change the cover on Spotify. A `<playlist name>.jpg` you put there yourself is never replaced.
 - **Jellyfin.** After upgrading, run *Scan Media Library* once; if an album still shows an old name, artist or image, use *Refresh metadata* with *Replace all metadata* and *Replace existing images* on it. MP3s that are not in the folder index (ones you added yourself) keep their own tags.
+- **Always the latest version.** Songs you add, remove or reorder on Spotify, and a new cover, reach the folder within `watchInterval` plus the download time. If a sync is already running, the change is picked up as soon as it ends. If Spotify can't be reached it tries again less and less often, at least once an hour.
 - **Nothing is deleted when in doubt.** If Spotify's full list is unavailable (the fallback source stops at 100 songs and can be out of date) or comes back empty, no files are removed that cycle.
 - **Restart-safe.** A song only counts as done once the finished MP3 is in place. If the container stops halfway, the next run picks up exactly where it left off.
 - Songs that Spotify marks as unavailable (removed from its catalog or local files) can't be downloaded; the log says how many there are.
@@ -151,7 +154,7 @@ How a cycle works:
 
 1. Read and validate `config/config.json` (keep the previous config if the new one is invalid).
 2. For every playlist, in parallel: fetch the full track list from Spotify, load the folder index, build a plan (download / rename / keep / remove), apply it, download the missing songs through a global concurrency limit, and write the `.m3u`.
-3. Log a summary, wait `syncInterval`, repeat.
+3. Log a summary and wait `syncInterval`. Meanwhile, every `watchInterval`, compare each playlist's Spotify revision with the one last synchronized and run step 2 for the ones that differ.
 
 Project layout:
 
@@ -162,7 +165,7 @@ Project layout:
 - `src/downloader/` — `yt-dlp` audio download to MP3 and the per-song pipeline.
 - `src/audio/` — ID3 tags and cover art.
 - `src/filesystem/` — safe names, folder index, atomic file operations.
-- `src/sync/` — the plan (pure logic), per-playlist execution and the cycle.
+- `src/sync/` — the plan (pure logic), per-playlist execution, the cycle and the watcher.
 - `src/types/`, `src/utils/` — shared types, logger, retry, concurrency, durations.
 - `tests/` — unit and integration tests.
 

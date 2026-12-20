@@ -22,6 +22,7 @@ type JsonObject = Record<string, unknown>;
 const MODES: readonly SyncMode[] = ["mirror", "incremental"];
 const LOG_LEVELS: readonly LogLevel[] = ["debug", "info", "warn", "error"];
 const MIN_INTERVAL_MS = 60_000;
+const MIN_WATCH_INTERVAL_MS = 10_000;
 const MAX_INTERVAL_MS = 20 * 86_400_000;
 const QUALITY_PATTERN = /^(best|(?:64|96|128|160|192|256|320)k)$/i;
 const PLAYLIST_URL_PATTERN = /^https:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?playlist\/([a-zA-Z0-9]{22})(?:[?#].*)?$/;
@@ -198,6 +199,7 @@ export function parseConfig(raw: unknown): AppConfig {
     raw,
     [
       "syncInterval",
+      "watchInterval",
       "concurrency",
       "logLevel",
       "timezone",
@@ -216,6 +218,17 @@ export function parseConfig(raw: unknown): AppConfig {
   if (syncIntervalMs === undefined || syncIntervalMs < MIN_INTERVAL_MS || syncIntervalMs > MAX_INTERVAL_MS) {
     throw new ConfigError(
       `"syncInterval" must be a duration between 1m and 20d, like "30m", "6h" or "1d" (got "${intervalText}")`,
+    );
+  }
+
+  const watchText = stringAt(raw, "watchInterval", "watchInterval", "30s").toLowerCase();
+  const watchIntervalMs = watchText === "off" ? undefined : parseDuration(watchText);
+  if (
+    watchText !== "off" &&
+    (watchIntervalMs === undefined || watchIntervalMs < MIN_WATCH_INTERVAL_MS || watchIntervalMs > MAX_INTERVAL_MS)
+  ) {
+    throw new ConfigError(
+      `"watchInterval" must be "off" or a duration between 10s and 20d, like "30s" or "5m" (got "${watchText}")`,
     );
   }
 
@@ -248,6 +261,7 @@ export function parseConfig(raw: unknown): AppConfig {
 
   return {
     syncIntervalMs,
+    watchIntervalMs,
     concurrency: integerAt(raw, "concurrency", "concurrency", 2, 1, 16),
     logLevel: oneOf(stringAt(raw, "logLevel", "logLevel", "info"), LOG_LEVELS, "logLevel"),
     timezone,

@@ -8,6 +8,7 @@ import "./helpers.js";
 
 const CLIENT_TOKEN_URL = "https://clienttoken.spotify.com/v1/clienttoken";
 const PATHFINDER_PREFIX = "https://api-partner.spotify.com/pathfinder/v1/query";
+const REVISION_PREFIX = "https://spclient.wg.spotify.com/playlist/v2/playlist/";
 const WEB_PLAYER_URL = "https://open.spotify.com/";
 const BUNDLE_URL = "https://open.spotifycdn.com/cdn/build/web-player/web-player.deadbeef.js";
 const ROTATED_HASH = "a".repeat(64);
@@ -71,8 +72,8 @@ function partnerTrack(index: number, overrides: Record<string, unknown> = {}): u
   };
 }
 
-function partnerPage(items: readonly unknown[], totalCount: number): string {
-  return JSON.stringify({ data: { playlistV2: { content: { totalCount, items } } } });
+function partnerPage(items: readonly unknown[], totalCount: number, extra: Record<string, unknown> = {}): string {
+  return JSON.stringify({ data: { playlistV2: { ...extra, content: { totalCount, items } } } });
 }
 
 function searchPage(names: readonly string[]): string {
@@ -106,11 +107,13 @@ interface RouterOptions {
   readonly withSession?: boolean;
   readonly embedStatus?: number;
   readonly pathfinder?: (url: string, callIndex: number) => Response;
+  readonly revision?: (callIndex: number) => Response;
 }
 
 function makeFetch(options: RouterOptions): { fetch: typeof fetch; calls: string[] } {
   const calls: string[] = [];
   let pathfinderCalls = 0;
+  let revisionCalls = 0;
   const handler = (async (input: string | URL | Request) => {
     const url = typeof input === "string" ? input : input.toString();
     calls.push(url);
@@ -122,6 +125,11 @@ function makeFetch(options: RouterOptions): { fetch: typeof fetch; calls: string
         }),
         { status: 200 },
       );
+    }
+    if (url.startsWith(REVISION_PREFIX) && options.revision) {
+      const response = options.revision(revisionCalls);
+      revisionCalls += 1;
+      return response;
     }
     if (url.startsWith(PATHFINDER_PREFIX)) {
       const response = (options.pathfinder ?? (() => new Response("down", { status: 500 })))(url, pathfinderCalls);
@@ -207,6 +215,66 @@ test("returns the largest playlist cover, falling back to the cover art sources"
   await withFetch(fallback.fetch, async () => {
     assert.equal((await client().getPlaylist("p")).coverUrl, "art.jpg");
   });
+});
+
+test("reads the playlist revision, renewing the session when it expires", async () => {
+  const router = makeFetch({
+    revision: (call) => (call === 0 ? new Response("", { status: 401 }) : new Response(JSON.stringify({ revision: "rev-7" }), { status: 200 })),
+  });
+  await withFetch(router.fetch, async () => {
+    assert.equal(await client().getRevision("p"), "rev-7");
+  });
+  assert.equal(router.calls.includes(`${REVISION_PREFIX}p/metadata`), true);
+  const broken = makeFetch({ revision: () => new Response("{}", { status: 200 }) });
+  await withFetch(broken.fetch, async () => {
+    await assert.rejects(client().getRevision("p"), /no playlist revision/);
+  });
+});
+
+test("reads the list again when the playlist changes between two pages", async () => {
+  const pages = (call: number, url: string): Response => {
+    const before = call === 0;
+    const total = before ? 150 : 149;
+    const offset = offsetOf(url);
+    const first = before ? 0 : 1;
+    const items = Array.from({ length: Math.min(100, total - offset) }, (_, i) => partnerTrack(first + offset + i));
+    return new Response(partnerPage(items, total, { revisionId: before ? "old" : "new" }), { status: 200 });
+  };
+  const router = makeFetch({ pathfinder: (url, call) => pages(call, url) });
+  await withFetch(router.fetch, async () => {
+    const result = await client().getPlaylist("p");
+    assert.equal(result.revision, "new");
+    assert.equal(result.tracks.length, 149);
+    assert.equal(result.tracks.some((track) => track.id === trackId(100)), true);
+  });
+  const restless = makeFetch({
+    embedTracks: [embedItem(1)],
+    pathfinder: (url, call) =>
+      new Response(partnerPage(Array.from({ length: 100 }, (_, i) => partnerTrack(offsetOf(url) + i)), 200, { revisionId: `r${call}` }), { status: 200 }),
+  });
+  await withFetch(restless.fetch, async () => {
+    const result = await client().getPlaylist("p");
+    assert.equal(result.source, "embed");
+    assert.equal(result.revision, undefined);
+  });
+});
+
+test("takes the cover from the full list when the embed page still shows the old one", async () => {
+  const image = (size: string, id: string): string => `https://i.scdn.co/image/ab67706c${size}${id.repeat(24)}`;
+  const cover = async (embed: string, full: string): Promise<string | undefined> => {
+    const router = makeFetch({
+      pathfinder: () => new Response(partnerPage([partnerTrack(1)], 1, { images: { items: [{ sources: [{ url: full, width: null }] }] } }), { status: 200 }),
+      embedEntity: { visualIdentity: { image: [{ url: embed, maxWidth: 640 }] } },
+    });
+    let url: string | undefined;
+    await withFetch(router.fetch, async () => {
+      url = (await client().getPlaylist("p")).coverUrl;
+    });
+    return url;
+  };
+  assert.equal(await cover(image("0000bebb", "a"), image("0000d72c", "a")), image("0000bebb", "a"));
+  assert.equal(await cover(image("0000bebb", "a"), image("0000d72c", "b")), image("0000d72c", "b"));
+  assert.equal(await cover("https://mosaic.scdn.co/300/abc", "https://mosaic.scdn.co/640/abc"), "https://mosaic.scdn.co/300/abc");
 });
 
 test("leaves out unplayable tracks, non-track items and duplicates", async () => {

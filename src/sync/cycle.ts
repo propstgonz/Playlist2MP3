@@ -1,4 +1,4 @@
-import type { AppConfig, PlaylistSummary } from "../types/index.js";
+import type { AppConfig, PlaylistSettings, PlaylistSummary } from "../types/index.js";
 import { errorMessage, type Logger } from "../utils/logger.js";
 import { Semaphore } from "../utils/concurrency.js";
 import type { PipelineOps } from "../downloader/pipeline.js";
@@ -18,12 +18,12 @@ export interface CycleSummary {
   readonly durationMs: number;
 }
 
+function toTarget(playlist: PlaylistSettings): SyncTarget {
+  return { name: playlist.name, playlistId: playlist.playlistId, mode: playlist.mode };
+}
+
 async function resolveTargets(config: AppConfig, deps: CycleDeps, signal?: AbortSignal): Promise<SyncTarget[]> {
-  const targets: SyncTarget[] = config.playlists.map((playlist) => ({
-    name: playlist.name,
-    playlistId: playlist.playlistId,
-    mode: playlist.mode,
-  }));
+  const targets: SyncTarget[] = config.playlists.map(toTarget);
   if (!config.random.enabled) {
     return targets;
   }
@@ -50,10 +50,15 @@ async function resolveTargets(config: AppConfig, deps: CycleDeps, signal?: Abort
   return targets;
 }
 
-export async function runCycle(config: AppConfig, deps: CycleDeps, signal?: AbortSignal): Promise<CycleSummary> {
+export async function runCycle(
+  config: AppConfig,
+  deps: CycleDeps,
+  signal?: AbortSignal,
+  only?: readonly PlaylistSettings[],
+): Promise<CycleSummary> {
   const startedAt = Date.now();
   const semaphore = new Semaphore(config.concurrency);
-  const targets = await resolveTargets(config, deps, signal);
+  const targets = only?.map(toTarget) ?? (await resolveTargets(config, deps, signal));
   const playlists = await Promise.all(
     targets.map((target) =>
       syncPlaylist(

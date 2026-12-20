@@ -5,10 +5,13 @@ import { NonRetryableError, withRetry } from "../utils/retry.js";
 import { EMBED_BASE, fetchEmbedPage, type EmbedSession } from "./embedPage.js";
 import { SpotifyClientTokenProvider, type ClientTokenProvider } from "./clientToken.js";
 import { QueryHashProvider } from "./queryHash.js";
-import { pathfinderQuery, type PathfinderContext } from "./pathfinder.js";
+import { pathfinderQuery, spotifyGet, type PathfinderContext } from "./pathfinder.js";
 
 export const EMBED_TRACK_LIST_CAP = 100;
 const PAGE_SIZE = 100;
+const MAX_READS = 3;
+const PLAYLIST_SERVICE_URL = "https://spclient.wg.spotify.com/playlist/v2/playlist";
+const IMAGE_SIZE_PATTERN = /^\/(?:image\/[0-9a-f]{16}|\d+\/)/;
 const TRACK_URI_PATTERN = /^spotify:track:([a-zA-Z0-9]+)$/;
 const PLAYLIST_URI_PATTERN = /^spotify:playlist:([a-zA-Z0-9]+)$/;
 const TOKEN_MARGIN_MS = 30_000;
@@ -68,6 +71,8 @@ interface PartnerTrackData {
 
 interface PartnerPlaylistData {
   readonly playlistV2?: {
+    readonly revisionId?: string;
+    readonly images?: { readonly items?: readonly { readonly sources?: readonly PartnerImageSource[] }[] };
     readonly content?: {
       readonly totalCount?: number;
       readonly items?: readonly { readonly itemV2?: { readonly data?: PartnerTrackData } }[];
@@ -91,9 +96,13 @@ export interface RandomPlaylist {
 export interface PlaylistFetchResult extends SpotifyPlaylist {
   readonly source: "full" | "embed";
   readonly coverUrl?: string | undefined;
+  readonly revision?: string | undefined;
 }
 
+type FullPlaylist = Omit<PlaylistFetchResult, "source">;
+
 export interface PlaylistSource {
+  getRevision?(playlistId: string, signal?: AbortSignal): Promise<string>;
   getPlaylist(playlistId: string, signal?: AbortSignal): Promise<PlaylistFetchResult>;
   enrich?(track: SpotifyTrack, signal?: AbortSignal): Promise<SpotifyTrack>;
   findRandomPlaylist?(signal?: AbortSignal): Promise<RandomPlaylist>;
@@ -111,6 +120,17 @@ function largestImage<T>(items: readonly T[] | undefined, width: (item: T) => nu
     return undefined;
   }
   return url(items.reduce((best, item) => (width(item) > width(best) ? item : best)));
+}
+
+function imageId(url: string): string {
+  return URL.canParse(url) ? new URL(url).pathname.replace(IMAGE_SIZE_PATTERN, "") : url;
+}
+
+function currentCover(embedUrl: string | undefined, fullUrl: string | undefined): string | undefined {
+  if (embedUrl === undefined || fullUrl === undefined) {
+    return embedUrl ?? fullUrl;
+  }
+  return imageId(embedUrl) === imageId(fullUrl) ? embedUrl : fullUrl;
 }
 
 function parseYear(isoString: string | undefined): number | undefined {
@@ -219,8 +239,31 @@ export class SpotifyClient implements PlaylistSource {
     };
   }
 
-  private async fetchFullPlaylist(playlistId: string, signal?: AbortSignal): Promise<SpotifyPlaylist> {
+  async getRevision(playlistId: string, signal?: AbortSignal): Promise<string> {
+    const url = `${PLAYLIST_SERVICE_URL}/${playlistId}/metadata`;
+    const response = await spotifyGet(this.context(), "playlist revision", url, signal);
+    const { revision } = (await response.json()) as { readonly revision?: string };
+    if (!revision) {
+      throw new Error("Spotify returned no playlist revision");
+    }
+    return revision;
+  }
+
+  private async fetchFullPlaylist(playlistId: string, signal?: AbortSignal): Promise<FullPlaylist> {
+    for (let read = 1; read <= MAX_READS; read += 1) {
+      const playlist = await this.readPages(playlistId, signal);
+      if (playlist !== undefined) {
+        return playlist;
+      }
+      this.logger.debug(`Playlist ${playlistId} changed while it was being read, reading it again`);
+    }
+    throw new Error("the playlist kept changing while it was being read");
+  }
+
+  private async readPages(playlistId: string, signal?: AbortSignal): Promise<FullPlaylist | undefined> {
     const collected = new Map<string, SpotifyTrack>();
+    let revision: string | undefined;
+    let coverUrl: string | undefined;
     let unavailable = 0;
     let offset = 0;
     let total = 0;
@@ -233,6 +276,12 @@ export class SpotifyClient implements PlaylistSource {
       const content = data?.playlistV2?.content;
       if (content === undefined) {
         throw new NonRetryableError(`Spotify returned no playlist data for ${playlistId}`);
+      }
+      if (offset === 0) {
+        revision = data?.playlistV2?.revisionId;
+        coverUrl = largestImage(data?.playlistV2?.images?.items?.[0]?.sources, (s) => s.width ?? 0, (s) => s.url);
+      } else if (data?.playlistV2?.revisionId !== revision) {
+        return undefined;
       }
       const items = content.items ?? [];
       total = content.totalCount ?? Number.POSITIVE_INFINITY;
@@ -255,7 +304,7 @@ export class SpotifyClient implements PlaylistSource {
         await abortableSleep(this.pageDelayMs, signal);
       }
     }
-    return { tracks: [...collected.values()], unavailable, complete: offset >= total };
+    return { tracks: [...collected.values()], unavailable, complete: offset >= total, revision, coverUrl };
   }
 
   async getPlaylist(playlistId: string, signal?: AbortSignal): Promise<PlaylistFetchResult> {
@@ -279,7 +328,7 @@ export class SpotifyClient implements PlaylistSource {
         );
         return embed;
       }
-      return { ...full, source: "full", coverUrl };
+      return { ...full, source: "full", coverUrl: currentCover(coverUrl, full.coverUrl) };
     } catch (error) {
       if (signal?.aborted) {
         throw error;
