@@ -12,7 +12,10 @@ async function indexedFiles(dir: string): Promise<string[]> {
 }
 
 function isUnchanged(playlist: PlaylistSettings, current: AppConfig | undefined): boolean {
-  return (current?.playlists ?? []).some(
+  if (current === undefined || current.dryRun) {
+    return false;
+  }
+  return current.playlists.some(
     (known) =>
       known.enabled &&
       known.mode === playlist.mode &&
@@ -52,7 +55,7 @@ async function previewPlaylist(
 
 async function previewRandom(current: AppConfig | undefined, next: AppConfig, musicDir: string): Promise<RemovalPreview[]> {
   const { enabled, mode, name } = next.random;
-  const known = current?.random;
+  const known = current?.dryRun === true ? undefined : current?.random;
   if (!enabled || mode !== "mirror" || (known?.enabled === true && known.mode === mode && known.name === name)) {
     return [];
   }
@@ -66,6 +69,9 @@ export async function previewRemovals(
   deps: PreviewDeps,
   signal?: AbortSignal,
 ): Promise<readonly RemovalPreview[]> {
+  if (next.dryRun) {
+    return [];
+  }
   const affected = next.playlists.filter((entry) => entry.enabled && entry.mode === "mirror" && !isUnchanged(entry, current));
   const previews = await Promise.all(affected.map((entry) => previewPlaylist(entry, next, deps, signal)));
   return [...previews, ...(await previewRandom(current, next, deps.musicDir))].filter((preview) => preview.files.length > 0);

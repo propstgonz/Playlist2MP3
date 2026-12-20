@@ -35,6 +35,7 @@ interface World {
   readonly phases: string[];
   gate: Promise<void> | undefined;
   revisionGate: Promise<void> | undefined;
+  readGate: Promise<void> | undefined;
   resolving: () => void;
   musicReady: () => Promise<boolean>;
   session: "none" | "active" | "failing";
@@ -74,6 +75,7 @@ async function withWorld(config: object | string | undefined, fn: (world: World)
     const source: PlaylistSource = {
       getPlaylist: async (id) => {
         reads.push(id);
+        await world.readGate;
         return read(id);
       },
       getRevision: async (id) => {
@@ -122,6 +124,7 @@ async function withWorld(config: object | string | undefined, fn: (world: World)
       root, service, store, lists, reads, polled, phases, save,
       gate: undefined,
       revisionGate: undefined,
+      readGate: undefined,
       resolving: () => undefined,
       musicReady: async () => true,
       session: "none",
@@ -234,6 +237,61 @@ test("saving while songs download lets them finish, and no change is lost", asyn
     assert.deepEqual(await world.songs("Pop"), ["Artist - Gamma.mp3"]);
     assert.deepEqual(world.reads, [ROCK, POP]);
     assert.deepEqual(world.service.status().playlists.map((p) => p.name), ["Pop", "Jazz"]);
+  });
+});
+
+test("a playlist paused, removed or changed to only add while its list is being read loses no file", async () => {
+  for (const next of [[entry("Rock", ROCK, { mode: "incremental" })], [entry("Rock", ROCK, { enabled: false })], []]) {
+    await withWorld({ playlists: [entry("Rock", ROCK)] }, async (world) => {
+      world.start();
+      await world.until(watching);
+      world.lists.set(ROCK, list([a]));
+      let release = (): void => undefined;
+      world.readGate = new Promise((resolve) => (release = resolve));
+      world.service.syncNow();
+      await world.until((s) => s.playlists[0]?.syncing === true);
+      await world.save({ playlists: next });
+      await world.service.applyConfig();
+      release();
+      await world.until((s) => s.phase !== "syncing" && s.playlists.length === next.length && !s.playlists.some((p) => p.syncing));
+      assert.deepEqual(await world.songs("Rock"), ["Artist - Alpha.mp3", "Artist - Beta.mp3"], JSON.stringify(next));
+    });
+  }
+});
+
+test("pausing a playlist during its download stops the songs that have not started", async () => {
+  await withWorld({ concurrency: 1, playlists: [entry("Rock", ROCK)] }, async (world) => {
+    let release = (): void => undefined;
+    world.gate = new Promise((resolve) => (release = resolve));
+    const downloading = new Promise<void>((resolve) => (world.resolving = resolve));
+    world.start();
+    await downloading;
+    await world.save({ concurrency: 1, playlists: [entry("Rock", ROCK, { enabled: false })] });
+    await world.service.applyConfig();
+    release();
+    await world.until((s) => s.phase === "waiting-for-playlists");
+    assert.equal((await world.songs("Rock")).length, 1);
+    await world.save({ concurrency: 1, playlists: [entry("Rock", ROCK)] });
+    await world.service.applyConfig();
+    await world.until(watching);
+    assert.equal((await world.songs("Rock")).length, 2);
+  });
+});
+
+test("turning the dry run off previews the removals that piled up, and turning it on previews nothing", async () => {
+  await withWorld({ playlists: [entry("Rock", ROCK)] }, async (world) => {
+    world.start();
+    await world.until(watching);
+    const config = (dryRun: boolean): object => ({ logLevel: "debug", watchInterval: "off", dryRun, playlists: [entry("Rock", ROCK)] });
+    await world.save(config(true));
+    await world.service.applyConfig();
+    await world.until((s) => watching(s) && s.dryRun);
+    world.lists.set(ROCK, list([a]));
+    assert.deepEqual(await world.service.previewRemovals(parseConfig(config(false))), [
+      { playlist: "Rock", files: ["Artist - Beta.mp3"], unknown: false },
+    ]);
+    const renamed = { ...config(true), playlists: [entry("Rock", JAZZ)] };
+    assert.deepEqual(await world.service.previewRemovals(parseConfig(renamed)), []);
   });
 });
 

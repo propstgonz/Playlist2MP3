@@ -44,6 +44,7 @@ export interface SyncDeps {
   readonly tempDir: string;
   readonly logger: Logger;
   readonly reporter?: SyncReporter;
+  readonly wantedMode?: (target: SyncTarget) => SyncMode | undefined;
 }
 
 export interface FolderPlan {
@@ -315,8 +316,15 @@ async function syncFolder(target: SyncTarget, deps: SyncDeps, signal?: AbortSign
       }
       manifest.set(action.track.id, action.from);
     }
+    const wantedMode = (): SyncMode | undefined => (deps.wantedMode === undefined ? target.mode : deps.wantedMode(target));
     let removed = 0;
+    let spared = 0;
     for (const action of removals) {
+      if (wantedMode() !== "mirror") {
+        manifest.set(action.trackId, action.file);
+        spared += 1;
+        continue;
+      }
       try {
         await removeIfExists(fileInDir(dir, action.file));
         removed += 1;
@@ -326,6 +334,9 @@ async function syncFolder(target: SyncTarget, deps: SyncDeps, signal?: AbortSign
         manifest.set(action.trackId, action.file);
         logger.warn(`Could not remove "${action.file}": ${errorMessage(error)}`);
       }
+    }
+    if (spared > 0) {
+      logger.info(`${spared} files were not removed because the settings changed meanwhile`);
     }
     if (adopted > 0) {
       logger.info(`Adopted ${adopted} existing files into the folder index`);
@@ -356,10 +367,15 @@ async function syncFolder(target: SyncTarget, deps: SyncDeps, signal?: AbortSign
     logger.info(`${downloads.length} new tracks to download`);
     let downloaded = 0;
     let failed = 0;
+    let skipped = 0;
     await runWithSemaphore(
       deps.semaphore,
       downloads,
       async (action) => {
+        if (wantedMode() === undefined) {
+          skipped += 1;
+          return;
+        }
         const trackId = action.track.id;
         const name = label(action.track);
         reporter?.trackStarted(target.name, { trackId, label: name });
@@ -408,6 +424,9 @@ async function syncFolder(target: SyncTarget, deps: SyncDeps, signal?: AbortSign
       signal,
     );
     await saving;
+    if (skipped > 0) {
+      logger.info(`${skipped} songs were not downloaded because the settings changed meanwhile`);
+    }
 
     if (!held) {
       await writeIfChanged(join(dir, `${sanitizeSegment(target.name)}.m3u`), buildM3u(tracks, manifest));
