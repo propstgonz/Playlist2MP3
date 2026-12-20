@@ -77,6 +77,11 @@ async function refreshNow(): Promise<void> {
   }
 }
 
+export async function refreshAndWait(): Promise<void> {
+  clearTimeout(timer);
+  await Promise.all([...document.querySelectorAll<HTMLElement>("[data-live]")].map((region) => swap(region).catch(() => undefined)));
+}
+
 export function refresh(): void {
   clearTimeout(timer);
   timer = setTimeout(() => void refreshNow(), 250);

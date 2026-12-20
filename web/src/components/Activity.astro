@@ -69,6 +69,7 @@ const busy = status?.phase === "syncing" || status?.phase === "starting";
       <div class="hero-main">
         <h2 id="now-title" class="eyebrow">{A.now}</h2>
         <p class={busy ? "phase busy" : "phase"}><span class="pulse" aria-hidden="true"></span>{sentence(status)}</p>
+        {status.dryRun && <p class="note warn dry-note">{A.dryRun}</p>}
         <dl class="facts">
           <div><dt>{A.lastFull}</dt><dd>{status.lastFullCheckAt !== undefined ? <Time ms={status.lastFullCheckAt} style="abs" /> : A.never}</dd></div>
           <div><dt>{A.nextFull}</dt><dd>{status.nextFullCheckAt !== undefined ? <Time ms={status.nextFullCheckAt} style="rel" /> : A.never}</dd></div>

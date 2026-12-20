@@ -1,3 +1,5 @@
+import { parseDuration } from "./lib/duration.js";
+
 const START = "start.cmd (Windows) o ./start.sh (Linux y Mac)";
 
 const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many.replace("#", String(n)));
@@ -95,6 +97,11 @@ export const T = {
     adding: "Añadiendo...",
     added: (name: string): string => `Añadida: ${name}. Empezará a descargarse en unos segundos.`,
     addedLater: (name: string): string => `Añadida: ${name}. Empezará cuando acabe la sincronización en curso.`,
+    addedDry: (name: string): string => `Añadida: ${name}. Está activo el modo de prueba, así que no se descargará nada hasta que lo desactives.`,
+    savedEdit: (name: string): string => `Cambios guardados en ${name}.`,
+    removed: (name: string): string => `Quitada: ${name}. Sus canciones siguen en tu carpeta.`,
+    pausedDone: (name: string): string => `En pausa: ${name}.`,
+    resumedDone: (name: string): string => `Reanudada: ${name}.`,
     already: "Ya tienes esta playlist añadida.",
     privateTitle: "Esta playlist es privada o no existe",
     privateText: "Playlist2MP3 solo puede leer playlists públicas. Para hacerla pública:",
@@ -133,6 +140,9 @@ export const T = {
     savedStart: `Ajustes guardados. Algunos se aplicarán al volver a ejecutar ${START}.`,
     errorSummary: "No se han podido guardar los ajustes:",
     externalChange: "El archivo de configuración ha cambiado fuera de esta página. Si guardas, tus cambios se aplicarán sobre la versión nueva.",
+    externalChangeClean: "El archivo de configuración ha cambiado fuera de esta página.",
+    example: (name: string): string => `Ejemplo: ${name}.mp3`,
+    sample: { artists: "Rosalía, Rauw Alejandro", artist: "Rosalía", title: "Beso", album: "RR", year: "2023" } as Record<string, string>,
     reload: "Cargar la versión nueva",
     watchOn: "Vigilar cambios",
     units: { s: "segundos", m: "minutos", h: "horas", d: "días" } as Record<string, string>,
@@ -215,6 +225,7 @@ export const T = {
     now: "Ahora mismo",
     sync: "Sincronizar ahora",
     syncRequested: "Sincronización pedida. Empezará en unos segundos.",
+    dryRun: "Modo de prueba: solo se comprueba qué pasaría. No se descarga ni se borra nada.",
     syncFailed: "No se ha podido pedir la sincronización:",
     phase: {
       starting: "Arrancando...",
@@ -275,9 +286,28 @@ export const T = {
   },
 };
 
+function spoken(value: string): string {
+  const parsed = parseDuration(value);
+  if (parsed === undefined) {
+    return value;
+  }
+  return `${parsed.amount} ${(parsed.amount === "1" ? T.settings.unitsOne : T.settings.units)[parsed.unit] ?? parsed.unit}`;
+}
+
+function durationReason(min: string, max: string, got: string): string {
+  const value = parseDuration(got)?.ms;
+  const low = parseDuration(min)?.ms ?? 0;
+  if (value === undefined) {
+    return `«${got}» no es un tiempo válido. Usa un número y una unidad, entre ${spoken(min)} y ${spoken(max)}.`;
+  }
+  return value < low
+    ? `${spoken(got)} es muy poco: el mínimo es ${spoken(min)}.`
+    : `${spoken(got)} es demasiado: el máximo es ${spoken(max)}.`;
+}
+
 const REASONS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/ must be a whole number between (\S+) and (\S+)$/, (min, max) => `Tiene que ser un número entero entre ${min} y ${max}.`],
-  [/ must be (?:"off" or )?a duration between .*\(got "(.*)"\)$/, (got) => `«${got}» no es un tiempo válido o está fuera de los límites.`],
+  [/ must be (?:"off" or )?a duration between (\S+) and (\S+), .*\(got "(.*)"\)$/, durationReason],
   [/ must contain \{title\}$/, () => "Tiene que incluir {title}."],
   [/ uses unknown placeholder (\{.*?\})/, (name) => `${name} no existe. Usa {artists}, {artist}, {title}, {album} o {year}.`],
   [/ must be a list: /, () => "«playlists» tiene que ser una lista entre corchetes."],
@@ -291,8 +321,8 @@ const REASONS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/ must be "best" or a bitrate/, () => "Tiene que ser «best» o una calidad como 320k."],
   [/^Unknown option "(.*?)"/, (name) => `La opción «${name}» no existe.`],
   [/^Playlists "(.*)" and "(.*)" would share the same folder/, (a, b) => `«${a}» y «${b}» usarían la misma carpeta. Ponles nombres distintos.`],
+  [/^That is not a Spotify playlist link$/, () => "Ese enlace no es de una playlist de Spotify."],
   [/ is not a Spotify playlist link/, () => "Hay un enlace que no es de una playlist de Spotify."],
-  [/^That is not a Spotify playlist link$/, () => "Eso no es un enlace de una playlist de Spotify."],
   [/ is not a valid time zone/, () => "Esa zona horaria no existe."],
   [/is not valid JSON/, () => "config.json está mal escrito: falta o sobra una coma, una comilla o una llave."],
   [/^"(.*config\.json)" is missing$/, () => "Falta el archivo config.json."],

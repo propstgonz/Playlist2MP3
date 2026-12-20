@@ -45,6 +45,11 @@ document.addEventListener("click", (event) => {
         if (message !== null) {
           message.className = "flash-inline ok";
           message.textContent = T.activity.syncRequested;
+          setTimeout(() => {
+            if (message.textContent === T.activity.syncRequested) {
+              message.textContent = "";
+            }
+          }, 6000);
         }
       } catch (failure) {
         if (message !== null) {
