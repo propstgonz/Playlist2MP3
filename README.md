@@ -57,11 +57,11 @@ Banners at the top tell you about problems: no music folder, an error in `config
 
 ### What applies at once and what needs a new start
 
-Everything you save in the page is written to `config/config.json` and applied immediately: you don't wait for the next full check and you don't restart anything. If you edit `config.json` by hand instead, it is read again at the start of every full check (every `syncInterval`) or when the program restarts.
+Everything you save in the page is written to `config/config.json` and applied immediately: you don't wait for the next full check and you don't restart anything. A sync that is already running finishes first, so nothing is cut halfway; a playlist you pause stops before its next song. If you edit `config.json` by hand instead, it is read again when you press **Sincronizar ahora**, at the start of every full check (every `syncInterval`) or when the program restarts.
 
 Only these settings need you to run `start.cmd` or `./start.sh` again, because they change how the container is created. The page tells you when one is pending, and meanwhile keeps using the old value:
 
-- **Music folder** (`musicDir`)
+- **Music folder** (`musicDir`). The songs you already have are not moved: move the folders yourself first, or everything is downloaded again into the new one.
 - **Port** of the page (`web.port`)
 - **Access from the network** (`web.lan`)
 - **Turning the page off or on** (`web.enabled`). If you turn it off, the only way back is to set `"web": { "enabled": true }` in `config/config.json` by hand and run the start file again.
@@ -70,7 +70,7 @@ Only these settings need you to run `start.cmd` or `./start.sh` again, because t
 
 - **Removing a playlist** only stops syncing it. The MP3s already in its folder are never deleted.
 - **Renaming** a playlist's folder creates a new folder and downloads every song again. The old folder is left alone.
-- Any change that would **delete files** (for example switching a playlist to mirror, or changing the playlist list in a way that makes songs leave) shows the list of files first ("Se borrarán archivos") and only goes ahead if you confirm with **Guardar y borrar**.
+- Any change that would **delete files** (for example switching a playlist to mirror, pointing its folder at another playlist, or turning off the dry run) shows the list of files first ("Se borrarán archivos") and only goes ahead if you confirm with **Guardar y borrar**.
 - **Modo de prueba** (`dryRun`) is a good first run: nothing is downloaded, renamed or deleted, and the log only says what would happen. Turn it off with the banner button **Desactivar modo de prueba**.
 
 ## Private playlists (optional Spotify account)
@@ -95,7 +95,7 @@ Public playlists work without any account. For private or collaborative playlist
 
 **If it fails or expires.** Nothing is deleted. The private playlists stop updating, deletions are held, and songs are only added until you connect again. Public playlists keep working.
 
-**Logging out.** **Cerrar sesión de Spotify** in **Cuenta** pauses the private playlists and deletes nothing. You can connect again whenever you want.
+**Logging out.** **Cerrar sesión de Spotify** in **Cuenta** pauses the private playlists. Public ones go back to being read without the account, and a song that is still in the playlist but only your account could play is kept. You can connect again whenever you want.
 
 **Opening the page from another computer.** After you accept on Spotify, the browser goes to `http://127.0.0.1:.../callback`, which only exists on the machine running Playlist2MP3. If that page does not load, copy the full address from your browser's address bar (it starts with `http://127.0.0.1` and contains `/callback`) and paste it in the **Cuenta** screen box "Dirección de la página", then press **Enviar dirección**.
 
@@ -108,7 +108,6 @@ Public playlists work without any account. For private or collaborative playlist
 By default the page only opens on the same computer (`127.0.0.1`). To open it from your phone or another computer, turn on **Permitir el acceso desde la red** (`web.lan`) in **Ajustes** and run `start.cmd` or `./start.sh` again. Then open `http://<IP of the computer>:8006`.
 
 - The page asks for a **password**. The first time, create it with a one-time code that is printed in the logs: run `docker compose logs` and look for the line "The web has no password yet. Create it with this one-time code". The password needs 8 to 256 characters.
-- The code is logged as a warning (`WARN`). If `logLevel` is `"error"` you won't see it: set it to `"warn"`, `"info"` or `"debug"` and restart with `docker compose restart`.
 - The page uses plain **HTTP** (no encryption). Use it only on networks you trust, and never expose the port to the internet.
 - **Forgot the password:** delete the `"web"` section of `config/secrets.json` (keep the `"spotify"` one if you have it) and run `docker compose restart`. A new one-time code is printed.
 
@@ -231,7 +230,7 @@ Durations are written like `30s`, `5m`, `6h`, `1d`.
 | Spotify says the user cannot use the app, or login fails | The app owner needs Premium, the user must be added in the app's User Management (max 5), the Redirect URI must be exactly `http://127.0.0.1:<port>/callback`, and the Client ID must be the right one. |
 | A private playlist cannot be read | Connect your account in **Cuenta** (it may have expired: **Renovar permiso**). A playlist must be yours, followed by you, or collaborative; "Liked Songs" cannot be used. |
 | `config.json` is invalid | A banner shows the error and the previous settings keep working. Fix the comma, quote or option it names (use `/` instead of `\` in paths) and save; or delete `config.json` and start again from `config.example.json`. |
-| I do not see the one-time code of the network password | `docker compose logs` and look for "one-time code". It is hidden if `logLevel` is `"error"`. |
+| I do not see the one-time code of the network password | `docker compose logs` and look for "one-time code". It is printed each time the program starts while there is no password. |
 | I forgot the network password | See [Access from the local network](#access-from-the-local-network). |
 
 ## For developers
