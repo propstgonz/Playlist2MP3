@@ -89,7 +89,7 @@ export class Fakes {
           this.raw = raw;
           this.version += 1;
           this.writes += 1;
-          return { etag: `v${this.version}` };
+          return `v${this.version}`;
         },
       },
       passwords: {
@@ -149,6 +149,11 @@ export class Fakes {
           this.accountListeners.add(listener);
           return () => this.accountListeners.delete(listener);
         },
+      },
+      assertMusicDir: (musicDir) => {
+        if (musicDir === "music") {
+          throw new Error("Not a full path");
+        }
       },
       inspect: async (playlistId) => {
         this.inspected.push(playlistId);

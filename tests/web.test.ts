@@ -200,9 +200,6 @@ test("invalid or outdated configurations are never written", async () => {
       [{ web: { port: 0 } }, "web.port"],
       [{ web: { lan: "yes" } }, "web.lan"],
       [{ musicDir: "music" }, "musicDir"],
-      [{ musicDir: "/" }, "musicDir"],
-      [{ musicDir: "C:/" }, "musicDir"],
-      [{ musicDir: "C:/Music/../Windows" }, "musicDir"],
       [{ musicDir: "C:/Music\nports: x" }, "musicDir"],
       [{ unknown: 1 }, "unknown"],
     ];
@@ -223,18 +220,7 @@ test("invalid or outdated configurations are never written", async () => {
     assert.equal(web.fakes.writes, 0);
     assert.equal(web.fakes.applied, 0);
     assert.equal((await put({ musicDir: "C:/Users/Someone/Music" })).status, 200);
-    assert.equal((await put({ musicDir: "/home/someone/music" }, "v2")).status, 200);
   });
-});
-
-test("a music folder already in use can be saved again", async () => {
-  await withServer(
-    async (web) => {
-      const body = { config: { musicDir: "./music" }, etag: "v1" };
-      assert.equal((await web.call("PUT", "/api/config", { body })).status, 200);
-    },
-    { applied: { musicDir: "./music", port: 8006, lan: false } },
-  );
 });
 
 test("saving something that deletes songs asks first", async () => {

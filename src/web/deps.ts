@@ -19,7 +19,7 @@ export class PlaylistNotAccessibleError extends Error {
 
 export interface ConfigAccess {
   read(): Promise<{ readonly raw: JsonObject; readonly etag: string }>;
-  write(raw: JsonObject, etag: string): Promise<{ readonly etag: string }>;
+  write(raw: JsonObject, etag: string): Promise<string>;
 }
 
 export interface PasswordStore {
@@ -35,5 +35,6 @@ export interface WebDeps {
   readonly passwords: PasswordStore;
   readonly service: ServiceControl;
   readonly account: SpotifyAccount;
+  assertMusicDir(musicDir: string): void;
   inspect(playlistId: string, signal: AbortSignal): Promise<InspectedPlaylist>;
 }

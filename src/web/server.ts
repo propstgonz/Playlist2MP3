@@ -28,8 +28,6 @@ import {
 const ACCOUNT_PLAYLISTS_MAX_AGE_MS = 60_000;
 const CLOSE_GRACE_MS = 1_000;
 const MAX_CONNECTIONS = 256;
-const WINDOWS_FOLDER = /^[a-z]:[\\/]+[^\\/]/i;
-const POSIX_FOLDER = /^\/[^/]/;
 
 export interface WebServer {
   readonly port: number;
@@ -62,19 +60,6 @@ function startSettings(config: AppConfig, applied: AppliedSettings | undefined):
     pending.push("web.lan");
   }
   return pending;
-}
-
-function assertMusicFolder(musicDir: string | undefined, applied: AppliedSettings | undefined): void {
-  if (musicDir === undefined || musicDir === applied?.musicDir) {
-    return;
-  }
-  const isFolder = WINDOWS_FOLDER.test(musicDir) || POSIX_FOLDER.test(musicDir);
-  if (!isFolder || musicDir.split(/[\\/]/).includes("..")) {
-    throw new ConfigError(
-      '"musicDir" must be the full path of a folder, like "C:/Users/YourName/Music/Playlist" or "/home/yourname/Music"',
-      "musicDir",
-    );
-  }
 }
 
 function parsePastedCallback(text: string): LoginResult {
@@ -301,7 +286,7 @@ class WebApp {
       throw new HttpError(400, "bad-request", '"config" must be an object');
     }
     const config = parseConfig(raw);
-    assertMusicFolder(config.musicDir, this.deps.applied);
+    this.assertMusicDir(config.musicDir);
     if ((await this.deps.config.read()).etag !== etag) {
       throw new ConfigConflictError();
     }
@@ -322,13 +307,23 @@ class WebApp {
 
   private async writeConfig(raw: JsonObject, etag: string): Promise<string> {
     const saved = await this.deps.config.write(raw, etag);
-    this.events.configSaved(saved.etag);
+    this.events.configSaved(saved);
     try {
       await this.deps.service.applyConfig();
     } catch (error) {
       this.deps.log.error(`The configuration was saved but could not be applied yet: ${errorMessage(error)}`);
     }
-    return saved.etag;
+    return saved;
+  }
+
+  private assertMusicDir(musicDir: string | undefined): void {
+    try {
+      if (musicDir !== undefined) {
+        this.deps.assertMusicDir(musicDir);
+      }
+    } catch (error) {
+      throw new ConfigError(errorMessage(error), "musicDir");
+    }
   }
 
   private async inspect({ request, response, signal }: Exchange): Promise<void> {
