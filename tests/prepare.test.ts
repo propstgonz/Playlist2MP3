@@ -62,18 +62,15 @@ test("without a terminal a missing folder is an error and nothing is written", a
   });
 });
 
-test("the .env folder moves to config.json, keeping every other option, and the .env is set aside", async () => {
+test("the .env folder moves to config.json, keeping every other option, and the .env is deleted", async () => {
   await withTempDir(async (dir) => {
     await project(dir, {
       ".env": `# folder\r\nMUSIC_HOST_DIR=${MUSIC}\r\n`,
-      ".env.bak": "older backup",
       "config/config.json": JSON.stringify({ concurrency: 3, playlists: [] }),
     });
     await prepare(dir, silent);
     assert.deepEqual(await json(dir, "config/config.json"), { musicDir: MUSIC, concurrency: 3, playlists: [] });
-    assert.deepEqual((await readdir(dir)).sort(), [".env.bak", ".env.bak.2", "config", "docker-compose.override.yml"]);
-    assert.equal(await text(dir, ".env.bak"), "older backup");
-    assert.equal((await text(dir, ".env.bak.2")).includes(MUSIC), true);
+    assert.deepEqual((await readdir(dir)).sort(), ["config", "docker-compose.override.yml"]);
   });
 });
 
@@ -83,7 +80,6 @@ test("other variables of the .env stay in place", async () => {
     await project(dir, { ".env": original });
     await prepare(dir, silent);
     assert.equal(await text(dir, ".env"), "COMPOSE_PROJECT_NAME=mine\nTOKEN=a=b\n");
-    assert.equal(await text(dir, ".env.bak"), original);
     const before = await readdir(dir);
     await prepare(dir, silent);
     assert.deepEqual(await readdir(dir), before);
