@@ -2,15 +2,15 @@
 
 [![CI](https://github.com/propstgonz/Playlist2MP3/actions/workflows/ci.yml/badge.svg)](https://github.com/propstgonz/Playlist2MP3/actions/workflows/ci.yml)
 
-A small background program that keeps folders on your computer full of MP3s from your Spotify playlists. You give it playlist links, and it takes care of everything else: it notices within seconds when you change a playlist on Spotify, downloads the songs that are missing, and (if you want) deletes the ones you removed from the playlist, so each folder is an exact copy.
+A small background program that keeps folders on your computer full of MP3s from your Spotify playlists. You give it playlist links in a web page, and it takes care of everything else: it notices within seconds when you change a playlist on Spotify, downloads the songs that are missing, and (if you want) deletes the ones you removed from the playlist, so each folder is an exact copy.
 
 It works hard to download **the same version you hear on Spotify**: it looks on YouTube Music first, checks the duration, artist and title, and refuses live versions, covers, remixes, karaoke, sped-up edits and similar unless the Spotify track itself is one of those.
 
-You don't need a Spotify account, a paid subscription, or any technical knowledge — just follow the steps below.
+You do not need a Spotify account, a paid subscription or technical knowledge. The playlists must be public (see [Private playlists](#private-playlists)).
 
 ## What you need first
 
-- **A Windows, Mac, or Linux computer** (or a home server). These instructions use Windows; only how you open a terminal changes elsewhere.
+- **A Windows, Mac, or Linux computer** (or a home server).
 - **Docker Desktop.** The only program you need to install. It runs this project in a self-contained "box" (a *container*).
   1. Download it from [docker.com/products/docker-desktop](https://www.docker.com/products/docker-desktop/).
   2. Run the installer with the default options.
@@ -18,77 +18,117 @@ You don't need a Spotify account, a paid subscription, or any technical knowledg
 
 Everything else (the downloader, the audio converter) is already bundled inside the project.
 
-## Step 1 — Get the project
+## Start from zero
 
-On the project's GitHub page, either:
+1. **Get the project.** On the project's GitHub page, either click the green **Code** button, then **Download ZIP**, then right-click the ZIP and choose **Extract All...**, or run `git clone https://github.com/propstgonz/Playlist2MP3.git`. You end up with a folder named `Playlist2MP3`.
+2. **Run the start file** inside that folder:
+   - **Windows:** double click `start.cmd`, or in PowerShell opened in the folder run `.\start.cmd`.
+   - **Linux and Mac:** in a terminal opened in the folder run `./start.sh`.
+3. **Say where the music goes.** The first time it asks for a folder. Type the full path, for example `C:/Users/Ana/Music/Playlist` (Windows), `/Users/ana/Music/Playlist` (Mac) or `/home/ana/Music/Playlist` (Linux). Docker creates it if it doesn't exist. Network folders (`\\server\share`) and `/` are refused. If you use Linux and the folder belongs to root, the container writes as uid 1000: run `sudo chown 1000:1000 /path/to/music`.
+4. **Open [http://127.0.0.1:8006](http://127.0.0.1:8006)** (the script prints the address at the end). `localhost` also works: it sends you to `127.0.0.1`.
+5. In the page, go to **Playlists** and paste your playlist links. No Spotify account is needed.
 
-- click the green **Code** button → **Download ZIP**, then right-click the ZIP → **Extract All...**, or
-- if you use Git: `git clone https://github.com/propstgonz/Playlist2MP3.git`
+The first start takes a few minutes while the image is built; later starts take seconds. Start files can be run as many times as you like: they only rebuild what changed. They print their messages in Spanish.
 
-You'll end up with a folder named `Playlist2MP3`.
-
-## Step 2 — Open a terminal inside that folder
-
-1. Open the `Playlist2MP3` folder in File Explorer.
-2. Click the address bar at the top, type `cmd` and press **Enter**. A black window opens, already in the right folder. Keep it open.
-
-## Step 3 — Tell it where to save the music (`.env`)
-
-1. Copy `.env.example` and rename the copy to `.env` (with the dot, nothing after it).
-2. Open `.env` with **Notepad** and change `MUSIC_HOST_DIR` to the folder where you want your MP3s, e.g. `C:/Users/YourName/Music/Playlist`. On Windows and Mac, Docker creates it if it doesn't exist. On Linux, create it yourself first (`mkdir -p /path/to/music`). The container writes as the user that owns that folder, so files stay yours (or your NAS or Jellyfin user's); if the folder belongs to root it uses uid 1000, so run `sudo chown 1000:1000 /path/to/music` in that case.
-3. Save and close.
-
-That is the only setting in `.env`. Inside the container that folder is always called `/music` — that's an internal path of the container, not a folder on your computer, and you never need to type it anywhere.
-
-## Step 4 — Choose your playlists (`config/config.json`)
-
-1. Open the `config` folder, copy `config.example.json` and rename the copy to `config.json`.
-2. Open `config.json` with **Notepad**. The only part you really need is the list of playlists:
-   ```json
-   {
-     "playlists": [
-       { "name": "Rock", "url": "https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U" }
-     ]
-   }
-   ```
-   - `url` — in Spotify, right-click the playlist → **Share** → **Copy link to playlist**, and paste it here. The playlist must be **public**.
-   - `name` — the name of the folder where its MP3s go.
-3. Save and close.
-
-**Tip:** for your very first run, set `"dryRun": true`. The program then only *tells you* in the log what it would download, rename or delete, without touching anything. When it looks right, set it back to `false` and run `docker compose restart`.
-
-## Step 5 — Start it
-
-In the terminal from Step 2:
-
-```bash
-docker compose up -d --build
-```
-
-The first time takes a few minutes. Then it starts right away: it reads your playlists and begins downloading. To watch what it's doing:
+The first download takes a while: about 4 minutes for 20 songs with the default settings. To see what it's doing, use the **Actividad** screen or:
 
 ```bash
 docker compose logs -f
 ```
 
-Open the folder you set as `MUSIC_HOST_DIR`: you'll see one subfolder per playlist, with the MP3s, the playlist cover and a `.m3u` file that opens the playlist in Spotify's order in any music player.
+When the log says `Next full check in ... min, watching for playlist changes every 30 s`, everything is in place. Add a song to the playlist on Spotify and within about 30 seconds the log says `The playlist changed on Spotify, synchronizing it now`.
 
-The first download takes a while: about 4 minutes for 20 songs with the default settings. When the log says `Next full check in ... min, watching for playlist changes every 30 s`, everything is in place. To see it work, add a song to the playlist on Spotify: within about 30 seconds the log says `The playlist changed on Spotify, synchronizing it now`.
+In your music folder you get one subfolder per playlist, with the MP3s, the playlist cover and a `.m3u` file that opens the playlist in Spotify's order in any music player.
+
+## The web page
+
+It is in Spanish and updates by itself while you look at it: no need to reload. Screens, in the menu at the top (**Actividad**, **Playlists**, **Ajustes**):
+
+| Screen | What it is for |
+|---|---|
+| **Actividad** | While there is no music folder or no playlist it shows **Primeros pasos**, a short checklist. Otherwise: what is happening now, last and next full check, state of each playlist, songs that failed (with the stage and the reason), latest events. **Sincronizar ahora** forces a check without waiting. |
+| **Playlists** | Paste a playlist link under **Añadir una playlist**: the page shows its name, cover and song count before you add it (**Añadir playlist**). You choose the folder name and what to do with changes (**Copia exacta** = mirror, **Solo añadir** = incremental). Each playlist can be paused (**Pausar** / **Reanudar**), edited (**Editar**), removed (**Quitar**) or opened in Spotify (**Abrir en Spotify**). |
+| **Ajustes** | Every option of `config.json`, with its default and limits. Only what you change is saved (**Guardar cambios**, or **Descartar cambios**). |
+| **Acceso** | Password screen (create it or sign in). Only used when [network access](#access-from-the-local-network) is on. |
+| **Cerrar sesión** | Only appears when [network access](#access-from-the-local-network) is on. Ends your session on this page. |
+
+Banners at the top (**Avisos**) tell you about problems: no music folder, an error in `config.json` (the previous settings keep working), dry-run mode on, held deletions, or settings waiting for a new start.
+
+### What applies at once and what needs a new start
+
+Everything you save in the page is written to `config/config.json` and applied immediately: you don't wait for the next full check and you don't restart anything. A sync that is already running finishes first, so nothing is cut halfway; a playlist you pause stops before its next song. If you edit `config.json` by hand instead, it is read again when you press **Sincronizar ahora**, at the start of every full check (every `syncInterval`) or when the program restarts.
+
+Only these settings need you to run `start.cmd` or `./start.sh` again, because they change how the container is created. The page tells you when one is pending, and meanwhile keeps using the old value:
+
+- **Music folder** (`musicDir`). The songs you already have are not moved: move the folders yourself first, or everything is downloaded again into the new one.
+- **Port** of the page (`web.port`)
+- **Access from the network** (`web.lan`)
+- **Turning the page off or on** (`web.enabled`). If you turn it off, the only way back is to set `"web": { "enabled": true }` in `config/config.json` by hand and run the start file again.
+
+### What is safe to click
+
+- **Removing a playlist** only stops syncing it. The MP3s already in its folder are never deleted.
+- **Renaming** a playlist's folder creates a new folder and downloads every song again. The old folder is left alone.
+- Any change that would **delete files** (for example switching a playlist to mirror, pointing its folder at another playlist, or turning off the dry run) shows the list of files first ("Se borrarán archivos") and only goes ahead if you confirm with **Guardar y borrar**.
+- **Modo de prueba** (`dryRun`) is a good first run: nothing is downloaded, renamed or deleted, and the log only says what would happen. Turn it off with the banner button **Desactivar modo de prueba**.
+
+## Private playlists
+
+Playlist2MP3 reads playlists without any account, so it can only read **public** ones. If you paste the link of a private playlist, the page says **Esta playlist es privada o no existe** and shows the steps. In Spotify:
+
+1. Open the playlist.
+2. Press the three dots and choose **Hacer pública** (Make public).
+3. If you do not want it on your profile, also choose **Quitar del perfil** (Remove from profile). It keeps working here.
+4. Paste the link again.
+
+"Liked Songs" has no link, so it cannot be used: put those songs in a normal playlist. Playlists made by Spotify itself (Daily Mix, Discover Weekly...) are public and work.
+
+## Access from the local network
+
+By default the page only opens on the same computer (`127.0.0.1`). To open it from your phone or another computer, turn on **Permitir el acceso desde la red** (`web.lan`) in **Ajustes** and run `start.cmd` or `./start.sh` again. Then open `http://<IP of the computer>:8006`.
+
+- The page asks for a **password**. The first time, create it with a one-time code that is printed in the logs: run `docker compose logs` and look for the line "The web has no password yet. Create it with this one-time code". The password needs 8 to 256 characters.
+- The page uses plain **HTTP** inside your local network. Nothing is encrypted, so the password travels in the clear. Use it only on networks you trust, and never expose the port to the internet.
+- **Forgot the password:** delete the `"web"` section of `config/secrets.json` (it now only holds the password hash) and run `docker compose restart`. A new one-time code is printed.
 
 ## Everyday use
 
-- **Add or remove a playlist:** edit `config/config.json`. There's no need to restart: the file is read again at the start of every full check. If you made a mistake in the file, the log tells you exactly where, and the previous settings keep working.
-- **Apply a change right now** instead of waiting for the next full check: `docker compose restart`
-- **Update to a new version:** get the new files (`git pull`, or download the ZIP again and keep your `.env` and `config/config.json`), then run `docker compose up -d --build`.
-- **Stop it:** `docker compose down` — **start it again:** `docker compose up -d`
-- **See what it's doing in detail:** set `"logLevel": "debug"`. For every song you'll see which YouTube results were considered, their score, and why each one was accepted or rejected.
+- **Add or remove a playlist, change any option:** use the page. It applies at once.
+- **Stop it:** `docker compose down`. **Start it again:** `docker compose up -d`, or run the start file again.
+- **See what it's doing in detail:** set **Detalle del registro** to `Todo el detalle` (`"logLevel": "debug"`). For every song you'll see which YouTube results were considered, their score, and why each one was accepted or rejected.
+- **Update to a new version:** get the new files (`git pull`, or download the ZIP again and keep your `config` folder), then run `start.cmd` or `./start.sh`.
 
-## All the options
+## Updating from a version that used `.env`
 
-Everything is optional except `playlists`. Values shown are the defaults.
+Older versions kept the music folder in a `.env` file and had no web page. To update:
+
+1. Get the new version (`git pull`, or download the ZIP and copy your `config` folder and `.env` into it).
+2. Run `start.cmd` or `./start.sh`.
+
+The start file reads the music folder from your `.env`, saves it as `musicDir` in `config/config.json`, and keeps a copy of the old file as `.env.bak` (`.env.bak.2` and so on if one exists). If `.env` had other lines, they stay in `.env`. Because the folder is the same, the songs already there are recognized and **not downloaded again**. If your `.env` used a variable such as `${HOME}`, the script asks you to write the full path in `musicDir` instead.
+
+**Going back to the old version:** get the old version again (`git checkout <old version>`), delete `docker-compose.override.yml`, rename `.env.bak` to `.env`, and remove the `musicDir` and `web` keys, and any `enabled` inside `playlists`, from `config/config.json` (the old version rejects keys it doesn't know). Then run `docker compose up -d --build`.
+
+## Reference
+
+### `config/` files
+
+| File | What it is |
+|---|---|
+| `config.json` | Your settings. Written by the page, or by hand. Copy it from `config.example.json` if you prefer. Unknown keys are rejected. Not uploaded to git. |
+| `config.example.json` | A complete example with all the defaults. |
+| `secrets.json` | Created by the program when you set a network password. Holds only the password hash. **Never share it or upload it.** It is ignored by git. If it is damaged, the page has no password until you create one again. |
+
+In the project folder, `docker-compose.override.yml` is **generated** by the start file from `config.json` (music folder, port, network access). Don't edit it: changes are lost. If you already have your own override file, the start file stops and asks you to rename it.
+
+### All the options of `config.json`
+
+Everything is optional. Values shown are the defaults, except `musicDir` and `playlists`.
 
 ```json
 {
+  "musicDir": "C:/Users/Ana/Music/Playlist",
+  "web": { "enabled": true, "port": 8006, "lan": false },
   "syncInterval": "24h",
   "watchInterval": "30s",
   "concurrency": 2,
@@ -100,50 +140,81 @@ Everything is optional except `playlists`. Values shown are the defaults.
   "matching": { "strict": true, "durationToleranceSec": 7, "youtubeFallback": true },
   "random": { "enabled": false, "name": "Aleatoria", "maxTracks": 50, "mode": "mirror" },
   "playlists": [
-    { "name": "Rock", "url": "https://open.spotify.com/playlist/...", "mode": "incremental" }
+    { "name": "Rock", "url": "https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U", "mode": "incremental" }
   ]
 }
 ```
 
-| Option | What it does |
-|---|---|
-| `watchInterval` | How often it asks Spotify whether a playlist changed (`10s` to `20d`, or `off`). It is one tiny request per playlist; only a playlist that changed is synchronized, right away. |
-| `syncInterval` | How often it does a full check of everything, changed or not: `30m`, `6h`, `1d`... (between `1m` and `20d`). This is also when `config.json` is read again. |
-| `concurrency` | How many songs are downloaded at the same time, across all playlists (1–16). |
-| `logLevel` | `debug` shows every detail; `info`, `warn`, `error` show less. |
-| `timezone` | Time zone for the log timestamps, e.g. `Europe/Madrid`. Default: UTC. |
-| `dryRun` | `true`: only report what would happen, change nothing. |
-| `defaults.mode` | `mirror`: exact copy — adds new songs **and deletes** the ones no longer in the playlist (or no longer playable on Spotify). `incremental`: only adds, never deletes. |
-| `defaults.fileName` | File name pattern. Placeholders: `{artists}`, `{artist}` (first one), `{title}`, `{album}`, `{year}`. Must contain `{title}`. Changing it renames existing files, it doesn't download them again. |
-| `audio.quality` | `best` (VBR V0, the highest MP3 quality) or a fixed bitrate: `320k`, `256k`, `192k`, `160k`, `128k`, `96k`, `64k`. |
-| `matching.strict` | `true`: if no faithful version is found, the song is skipped and the log explains why (it's retried on the next full check, or when the playlist changes). `false`: the closest result is downloaded anyway and flagged as a doubtful match. |
-| `matching.durationToleranceSec` | Maximum difference in seconds from the Spotify duration (1–60). |
-| `matching.youtubeFallback` | Also search regular YouTube when YouTube Music has no faithful match. |
-| `random.enabled` | Every full check, pick a random public Spotify playlist and save it in its own folder. |
-| `random.name` | Folder name for the random playlist. |
-| `random.maxTracks` | Maximum songs taken from each random playlist (1–1000). |
-| `random.mode` | `mirror` replaces the folder with each new random playlist; `incremental` keeps adding to it. |
-| `playlists[].mode` | Overrides `defaults.mode` for one playlist. |
+| Option | Default | What it does |
+|---|---|---|
+| `musicDir` | none | Folder of your computer where the music goes. Full path, with `/`. Needs the start file again. |
+| `web.enabled` | `true` | Turns the page on or off. Needs the start file again. |
+| `web.port` | `8006` | Port of the page, 1 to 65535. Needs the start file again. |
+| `web.lan` | `false` | `true`: reachable from your local network with a password. Needs the start file again. |
+| `watchInterval` | `30s` | How often it asks Spotify whether a playlist changed (`10s` to `20d`, or `off`). One tiny request per playlist; only a changed playlist is synchronized, right away. |
+| `syncInterval` | `24h` | How often it does a full check of everything, changed or not: `30m`, `6h`, `1d`... (`1m` to `20d`). |
+| `concurrency` | `2` | How many songs are downloaded at the same time, across all playlists (1 to 16). |
+| `logLevel` | `info` | `debug`, `info`, `warn` or `error`. |
+| `timezone` | UTC | Time zone for the log timestamps, e.g. `Europe/Madrid`. |
+| `dryRun` | `false` | `true`: only report what would happen, change nothing. |
+| `defaults.mode` | `mirror` | `mirror`: exact copy, adds new songs **and deletes** the ones no longer in the playlist (or no longer playable on Spotify). `incremental`: only adds, never deletes. |
+| `defaults.fileName` | `{artists} - {title}` | File name pattern. Placeholders: `{artists}`, `{artist}` (first one), `{title}`, `{album}`, `{year}`. Must contain `{title}`. Changing it renames existing files, it doesn't download them again. |
+| `audio.quality` | `best` | `best` (VBR V0, the highest MP3 quality) or a fixed bitrate: `320k`, `256k`, `192k`, `160k`, `128k`, `96k`, `64k`. |
+| `matching.strict` | `true` | `true`: if no faithful version is found, the song is skipped and the log explains why (it's retried on the next full check, or when the playlist changes). `false`: the closest result is downloaded anyway and flagged as doubtful. |
+| `matching.durationToleranceSec` | `7` | Maximum difference in seconds from the Spotify duration (1 to 60). |
+| `matching.youtubeFallback` | `true` | Also search regular YouTube when YouTube Music has no faithful match. |
+| `random.enabled` | `false` | Every full check, pick a random public Spotify playlist and save it in its own folder. |
+| `random.name` | `Aleatoria` | Folder name for the random playlist. |
+| `random.maxTracks` | `50` | Maximum songs taken from each random playlist (1 to 1000). |
+| `random.mode` | `defaults.mode` | `mirror` replaces the folder with each new random playlist; `incremental` keeps adding to it. |
+| `playlists[].name` | required | Name of the folder where its MP3s go. Two playlists cannot share a folder name. |
+| `playlists[].url` | required | `https://open.spotify.com/playlist/...` or `spotify:playlist:...`. |
+| `playlists[].mode` | `defaults.mode` | Overrides `defaults.mode` for one playlist. |
+| `playlists[].enabled` | `true` | `false` pauses the playlist (the **Pausar** button). |
+
+Durations are written like `30s`, `5m`, `6h`, `1d`.
 
 ## Good to know
 
 - **Your own files are safe.** In each playlist folder there's a hidden index file (`.playlist2mp3.json`) listing the MP3s the program manages: the ones it downloaded, plus the ones already there whose name matched a song in the playlist. Only those can ever be renamed, retagged or deleted; any other MP3, or any non-MP3 file, is never touched. Don't delete the index file unless you want the program to forget which files it owns.
-- **Upgrading from an older version:** the first time it runs on an existing folder, MP3s whose name matches a song in the playlist are adopted into the index instead of being downloaded again. From then on they are treated like the rest: in `mirror` mode they are deleted if the song leaves the playlist.
+- **Existing folders:** the first time it runs on a folder that already has MP3s, those whose name matches a song in the playlist are adopted into the index instead of being downloaded again. From then on they are treated like the rest: in `mirror` mode they are deleted if the song leaves the playlist.
 - **Each playlist is one album in your music player.** Every MP3 is tagged with the playlist name as album, "Various Artists" as album artist and its Spotify position as track number, which is updated when you reorder the playlist (only the moved songs are retagged, nothing is downloaded again). The song's real Spotify album is kept in a `SPOTIFY_ALBUM` tag. MP3s already in the folder are retagged once.
 - **Playlist cover.** The Spotify playlist image is saved next to the m3u as `<playlist name>.jpg`. Jellyfin uses that file as the album image even when the folder holds a `Folder.jpg` made by Windows. It is updated when you change the cover on Spotify. A `<playlist name>.jpg` you put there yourself is never replaced.
 - **Jellyfin.** After upgrading, run *Scan Media Library* once; if an album still shows an old name, artist or image, use *Refresh metadata* with *Replace all metadata* and *Replace existing images* on it. MP3s that are not in the folder index (ones you added yourself) keep their own tags.
 - **Always the latest version.** Songs you add, remove or reorder on Spotify, and a new cover, reach the folder within `watchInterval` plus the download time. If a sync is already running, the change is picked up as soon as it ends. If Spotify can't be reached it tries again less and less often, at least once an hour.
-- **Nothing is deleted when in doubt.** If Spotify's full list is unavailable (the fallback source stops at 100 songs and can be out of date) or comes back empty, no files are removed that cycle.
+- **Nothing is deleted when in doubt.** If Spotify's full list is unavailable (the fallback source stops at 100 songs and can be out of date), or comes back empty, no files are removed that cycle.
 - **Restart-safe.** A song only counts as done once the finished MP3 is in place. If the container stops halfway, the next run picks up exactly where it left off.
 - Songs that Spotify marks as unavailable (removed from its catalog or local files) can't be downloaded; the log says how many there are.
 - This relies on how Spotify's and YouTube's public pages work today. If they change, it may stop working until the project is updated. The YouTube downloader (yt-dlp) updates itself once a day, so YouTube changes are usually picked up without doing anything.
+
+## Security and limits
+
+- The program inside the container listens on port 8006, and only if the page is enabled. The start file publishes it on your computer as `127.0.0.1:<port>` (this computer only), or `0.0.0.0:<port>` if `web.lan` is on (your whole network). Nothing else is exposed.
+- Without network access there is no password: anyone who can use your computer can open the page. With it, there is a password, a limit on wrong attempts, and sessions of 30 days. Traffic is plain HTTP.
+- The page only accepts requests addressed to `127.0.0.1` (or to a private-network address with `web.lan`) and from its own pages.
+- The program only writes in your music folder, in `config/` and in its own temporary folder. It never touches files that are not in its index.
+- There is no telemetry and nothing is sent anywhere except to Spotify and YouTube to read playlists and download songs. `config/secrets.json` stays on your computer.
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| The start file says Docker is not installed or does not respond | Install Docker Desktop, open it, wait until it says it is running, and run the start file again. |
+| The page does not open | Check that the container runs: `docker compose ps`. Use `http://127.0.0.1:8006` (or `localhost`), with the port you set. Without network access, other addresses are refused. If you turned the page off (`web.enabled`), set it back to `true` in `config/config.json` and run the start file. If the page is on but you changed `web.port` or `web.lan`, run the start file again. |
+| The banner says the music folder is not found, or the log says it is not connected | Run `start.cmd` or `./start.sh` and choose the folder. Don't start it with `docker compose up` alone: the folder is connected by the file the start file generates. |
+| The port is already in use | Another program uses it. Change **Puerto** in **Ajustes** (or `web.port`), run the start file again, and open the page at the new port. |
+| `config.json` is invalid | A banner shows the error and the previous settings keep working. Fix the comma, quote or option it names (use `/` instead of `\` in paths) and save. If the page already knew a good version, saving from **Ajustes** or **Playlists** repairs the file. If it never read a good one (for example the file was already broken at start), saving is refused so you do not lose your playlists: fix the file by hand, or delete it and start again from `config.example.json`. |
+| I do not see the one-time code of the network password | `docker compose logs` and look for "one-time code". It is printed each time the program starts while there is no password. |
+| I forgot the network password | See [Access from the local network](#access-from-the-local-network). |
 
 ## For developers
 
 ```bash
 npm install
+npm run build:web         # builds the panel (Astro, telemetry disabled)
+npm run build             # builds everything: server and panel
 npm run typecheck
-npm test                 # fully offline: no network calls, no real downloads
+npm test                 # offline: no network calls, no real downloads, no panel build needed
 npm run dev              # needs yt-dlp, ffmpeg and node on PATH; see env vars below
 npm run check:match -- "Queen - Bohemian Rhapsody 5:54"
 npm run check:match -- https://open.spotify.com/playlist/<id> 20
@@ -151,7 +222,7 @@ npm run check:match -- https://open.spotify.com/playlist/<id> 20
 
 `check:match` searches for real (no download) and prints every candidate with its score and rejection reasons, so you can verify which version would be picked for a song or for the first N songs of a playlist.
 
-Paths inside the container are fixed; for local runs they can be overridden with `CONFIG_FILE` (default `/config/config.json`), `MUSIC_DIR` (default `/music`) and `TEMP_DIR` (default `/tmp/playlist2mp3`).
+Paths inside the container are fixed; for local runs they can be overridden with `CONFIG_FILE` (default `/config/config.json`), `MUSIC_DIR` (default `/music`), `TEMP_DIR` (default `/tmp/playlist2mp3`), `WEB_DIR` (default `web/dist`, the built panel), `WEB_HOST` (default `127.0.0.1`; the image sets `0.0.0.0`) and `WEB_PORT` (default `8006`).
 
 How a cycle works:
 
@@ -161,9 +232,12 @@ How a cycle works:
 
 Project layout:
 
-- `src/index.ts` — main loop, config reload, shutdown.
-- `src/config/` — `config.json` validation and defaults.
-- `src/playlist/` — anonymous Spotify client: full playlist pages, embed fallback, random playlist search, query hash discovery.
+- `src/index.ts` — startup, web server, shutdown. `src/service.ts` — the main loop and config reload.
+- `src/config/` — `config.json` validation, defaults and the config store.
+- `src/setup/` — what `start.cmd` and `start.sh` run (`prepare`): asks for the folder, migrates `.env`, generates `docker-compose.override.yml`.
+- `src/web/` — HTTP server, API, password and `secrets.json`. `web/` — the panel, built with Astro (server-rendered pages served by the same process).
+- `src/status/` — live status shown in the page.
+- `src/playlist/` — Spotify access: anonymous client (full playlist pages, embed fallback, random playlist search, query hash discovery).
 - `src/resolver/` — YouTube Music / YouTube search via `yt-dlp` and the matching rules (`match.ts`).
 - `src/downloader/` — `yt-dlp` audio download to MP3 and the per-song pipeline.
 - `src/audio/` — ID3 tags and cover art.
