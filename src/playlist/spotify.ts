@@ -1,4 +1,4 @@
-import type { SpotifyPlaylist, SpotifyTrack } from "../types/index.js";
+import type { PlaylistOrigin, SpotifyPlaylist, SpotifyTrack } from "../types/index.js";
 import { errorMessage, rootLogger, type Logger } from "../utils/logger.js";
 import { abortableSleep } from "../utils/duration.js";
 import { NonRetryableError, withRetry } from "../utils/retry.js";
@@ -97,6 +97,8 @@ export interface PlaylistFetchResult extends SpotifyPlaylist {
   readonly source: "full" | "embed";
   readonly coverUrl?: string | undefined;
   readonly revision?: string | undefined;
+  readonly origin?: PlaylistOrigin;
+  readonly degraded?: boolean;
 }
 
 type FullPlaylist = Omit<PlaylistFetchResult, "source">;
@@ -106,6 +108,7 @@ export interface PlaylistSource {
   getPlaylist(playlistId: string, signal?: AbortSignal): Promise<PlaylistFetchResult>;
   enrich?(track: SpotifyTrack, signal?: AbortSignal): Promise<SpotifyTrack>;
   findRandomPlaylist?(signal?: AbortSignal): Promise<RandomPlaylist>;
+  accountSession?(): "none" | "active" | "failing";
 }
 
 export interface SpotifyClientOptions {

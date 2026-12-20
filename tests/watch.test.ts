@@ -8,6 +8,7 @@ import type { PlaylistSource } from "../src/playlist/spotify.js";
 import { commitFile, writeFileAtomic } from "../src/filesystem/files.js";
 import { runCycle } from "../src/sync/cycle.js";
 import { PlaylistWatcher, watchPlaylists } from "../src/sync/watch.js";
+import { StatusHub } from "../src/status/hub.js";
 import { rootLogger } from "../src/utils/logger.js";
 import { makeConfig, makeTrack, withTempDir } from "./helpers.js";
 
@@ -131,4 +132,24 @@ test("with watching off it only waits for the next full check", async () => {
   const watcher = new PlaylistWatcher(revisions({ A: "2" }, polled), rootLogger);
   await watchPlaylists(makeConfig({ playlists: [playlist("A")] }), watcher, async () => assert.fail("no sync expected"), Date.now() + 20);
   assert.deepEqual(polled, []);
+});
+
+test("paused playlists are not checked, and the others report every check", async () => {
+  const polled: string[] = [];
+  const checks: string[] = [];
+  const hub = new StatusHub(rootLogger);
+  hub.playlistChecked = (name, error) => checks.push(`${name}:${error ?? "ok"}`);
+  const watcher = new PlaylistWatcher(revisions({ A: "1", B: new Error("down") }, polled), rootLogger, hub);
+  await watcher.findChanged([playlist("A"), playlist("B"), { ...playlist("C"), enabled: false }], HOUR);
+  assert.deepEqual(polled, ["A", "B"]);
+  assert.deepEqual(checks, ["A:ok", "B:down"]);
+});
+
+test("a playlist that syncs again after being unreachable is watched again at once", async () => {
+  const current: Record<string, string | Error> = { A: new Error("down") };
+  const watcher = new PlaylistWatcher(revisions(current), rootLogger);
+  await watcher.findChanged([playlist("A")], HOUR);
+  watcher.record([synced("A", "1")]);
+  current["A"] = "2";
+  assert.equal((await watcher.findChanged([playlist("A")], HOUR)).length, 1);
 });
