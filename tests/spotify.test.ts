@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SpotifyClient, EMBED_TRACK_LIST_CAP } from "../src/playlist/spotify.js";
 import { KNOWN_QUERY_HASHES, QueryHashProvider, findHashInSource, lazyChunkUrls } from "../src/playlist/queryHash.js";
+import { NotPublicError } from "../src/playlist/embedPage.js";
 import { NonRetryableError } from "../src/utils/retry.js";
 import { rootLogger } from "../src/utils/logger.js";
 import "./helpers.js";
@@ -358,6 +359,37 @@ test("a private or missing playlist fails without retrying", async () => {
   const router = makeFetch({ embedStatus: 404 });
   await withFetch(router.fetch, async () => {
     await assert.rejects(client().getPlaylist("missing"), NonRetryableError);
+  });
+});
+
+test("inspecting reads the name, cover and size, asking the full list only past the embed cap", async () => {
+  const cover = { visualIdentity: { image: [{ url: "https://image-cdn-ak.spotifycdn.com/image/big", maxWidth: 640 }] } };
+  const small = makeFetch({
+    embedTracks: [embedItem(1), embedItem(2, { title: "", isPlayable: false })],
+    embedEntity: { name: "Mix", ...cover },
+  });
+  await withFetch(small.fetch, async () => {
+    assert.deepEqual(await client().inspect("p"), {
+      playlistId: "p",
+      name: "Mix",
+      coverUrl: "https://image-cdn-ak.spotifycdn.com/image/big",
+      total: 2,
+      unavailable: 1,
+    });
+  });
+  assert.equal(small.calls.filter((u) => u.startsWith(PATHFINDER_PREFIX)).length, 0);
+  const large = makeFetch({
+    embedTracks: Array.from({ length: EMBED_TRACK_LIST_CAP }, (_, i) => embedItem(i)),
+    pathfinder: () => new Response(partnerPage([partnerTrack(0)], 321), { status: 200 }),
+  });
+  await withFetch(large.fetch, async () => {
+    assert.equal((await client().inspect("p")).total, 321);
+  });
+  await withFetch(makeFetch({ embedTracks: Array.from({ length: EMBED_TRACK_LIST_CAP }, (_, i) => embedItem(i)) }).fetch, async () => {
+    assert.equal((await client().inspect("p")).total, EMBED_TRACK_LIST_CAP);
+  });
+  await withFetch(makeFetch({ embedStatus: 404 }).fetch, async () => {
+    await assert.rejects(client().inspect("p"), NotPublicError);
   });
 });
 

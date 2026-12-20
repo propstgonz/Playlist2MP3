@@ -1,4 +1,5 @@
 import type { SpotifyPlaylist, SpotifyTrack } from "../types/index.js";
+import type { InspectedPlaylist } from "../web/api.js";
 import { errorMessage, rootLogger, type Logger } from "../utils/logger.js";
 import { abortableSleep } from "../utils/duration.js";
 import { NonRetryableError, withRetry } from "../utils/retry.js";
@@ -39,6 +40,7 @@ interface EmbedPlaylistTrackItem {
 }
 
 interface EmbedPlaylistEntity {
+  readonly name?: string;
   readonly trackList: readonly EmbedPlaylistTrackItem[];
   readonly coverArt?: { readonly sources?: readonly PartnerImageSource[] } | null;
   readonly visualIdentity?: { readonly image?: readonly EmbedImage[] } | null;
@@ -171,6 +173,13 @@ function mapEmbedTracks(entity: EmbedPlaylistEntity): SpotifyPlaylist {
   return { tracks, unavailable, complete: entity.trackList.length < EMBED_TRACK_LIST_CAP };
 }
 
+function embedCover(entity: EmbedPlaylistEntity): string | undefined {
+  return (
+    largestImage(entity.visualIdentity?.image, (i) => i.maxWidth ?? 0, (i) => i.url) ??
+    largestImage(entity.coverArt?.sources, (s) => s.width ?? 0, (s) => s.url)
+  );
+}
+
 function mapPartnerTrack(data: PartnerTrackData, position: number): SpotifyTrack | "unavailable" | undefined {
   if (data.__typename !== "Track") {
     return undefined;
@@ -260,6 +269,32 @@ export class SpotifyClient implements PlaylistSource {
     throw new Error("the playlist kept changing while it was being read");
   }
 
+  async inspect(playlistId: string, signal?: AbortSignal): Promise<InspectedPlaylist> {
+    const page = await fetchEmbedPage<EmbedPlaylistEntity>(`${EMBED_BASE}/playlist/${playlistId}`, signal);
+    this.rememberSession(page.session);
+    const embed: InspectedPlaylist = {
+      playlistId,
+      name: page.entity.name ?? "",
+      coverUrl: embedCover(page.entity),
+      total: page.entity.trackList.length,
+      unavailable: mapEmbedTracks(page.entity).unavailable,
+    };
+    if (embed.total < EMBED_TRACK_LIST_CAP || !page.session?.accessToken) {
+      return embed;
+    }
+    try {
+      const variables = { uri: `spotify:playlist:${playlistId}`, offset: 0, limit: 1, enableWatchFeedEntrypoint: false };
+      const data = (await pathfinderQuery(this.context(), "fetchPlaylist", variables, signal)) as PartnerPlaylistData | undefined;
+      return { ...embed, total: data?.playlistV2?.content?.totalCount ?? embed.total };
+    } catch (error) {
+      if (signal?.aborted) {
+        throw error;
+      }
+      this.logger.debug(`The size of playlist ${playlistId} is unknown: ${errorMessage(error)}`);
+      return embed;
+    }
+  }
+
   private async readPages(playlistId: string, signal?: AbortSignal): Promise<FullPlaylist | undefined> {
     const collected = new Map<string, SpotifyTrack>();
     let revision: string | undefined;
@@ -310,9 +345,7 @@ export class SpotifyClient implements PlaylistSource {
   async getPlaylist(playlistId: string, signal?: AbortSignal): Promise<PlaylistFetchResult> {
     const page = await fetchEmbedPage<EmbedPlaylistEntity>(`${EMBED_BASE}/playlist/${playlistId}`, signal);
     this.rememberSession(page.session);
-    const coverUrl =
-      largestImage(page.entity.visualIdentity?.image, (i) => i.maxWidth ?? 0, (i) => i.url) ??
-      largestImage(page.entity.coverArt?.sources, (s) => s.width ?? 0, (s) => s.url);
+    const coverUrl = embedCover(page.entity);
     const embed: PlaylistFetchResult = { ...mapEmbedTracks(page.entity), source: "embed", coverUrl };
 
     if (!page.session?.accessToken) {
