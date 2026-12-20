@@ -10,7 +10,7 @@ export interface AppliedSettings {
   readonly lan: boolean;
 }
 
-export type StartSetting = "musicDir" | "web.port" | "web.lan";
+export type StartSetting = "musicDir" | "web.enabled" | "web.port" | "web.lan";
 
 export interface RemovalPreview {
   readonly playlist: string;

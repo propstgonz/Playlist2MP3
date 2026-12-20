@@ -6,7 +6,7 @@ import { T } from "./texts.js";
 
 const S = T.settings;
 const UNIT_MS = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
-const START_PATHS = new Set(["musicDir", "web.port", "web.lan"]);
+const START_PATHS = new Set(["musicDir", "web.enabled", "web.port", "web.lan"]);
 
 const GROUPS = [
   ["folder", ["musicDir", "watchInterval", "spotify.watchInterval", "syncInterval", "timezone"]],

@@ -54,6 +54,9 @@ function startSettings(config: AppConfig, applied: AppliedSettings | undefined):
   if (applied === undefined || config.musicDir !== applied.musicDir) {
     pending.push("musicDir");
   }
+  if (!config.web.enabled) {
+    pending.push("web.enabled");
+  }
   if (config.web.port !== applied?.port) {
     pending.push("web.port");
   }
