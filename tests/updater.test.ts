@@ -52,3 +52,22 @@ test("does nothing where yt-dlp is not installed in the managed environment", as
     assert.deepEqual(calls, []);
   });
 });
+
+test("an installation broken by an interrupted update is reinstalled", async () => {
+  await withPip(async (pip) => {
+    const calls: string[][] = [];
+    let versionCalls = 0;
+    const broken: UpdaterDeps = {
+      ...deps(pip, [], calls),
+      runYtDlp: async () => {
+        versionCalls += 1;
+        if (versionCalls === 1) {
+          throw new Error("No module named yt_dlp");
+        }
+        return "2026.12.12";
+      },
+    };
+    await updateYtDlp(rootLogger, undefined, broken);
+    assert.equal(calls[0]?.includes("--ignore-installed"), true);
+  });
+});

@@ -30,13 +30,29 @@ export async function updateYtDlp(logger: Logger, signal?: AbortSignal, deps: Up
   try {
     const version = async (): Promise<string> =>
       (await deps.runYtDlp(["--version"], { timeoutMs: VERSION_TIMEOUT_MS, signal })).trim();
-    const before = await version();
+    const before = await version().catch((error: unknown) => {
+      logger.warn(`The installed yt-dlp does not run, reinstalling it: ${errorMessage(error)}`);
+      return undefined;
+    });
     await deps.runPip(
-      ["install", "--upgrade", "--quiet", "--no-cache-dir", "--disable-pip-version-check", "--timeout", "15", "--retries", "1", "yt-dlp[default]"],
+      [
+        "install",
+        before === undefined ? "--ignore-installed" : "--upgrade",
+        "--quiet",
+        "--no-cache-dir",
+        "--disable-pip-version-check",
+        "--timeout",
+        "15",
+        "--retries",
+        "1",
+        "yt-dlp[default]",
+      ],
       { timeoutMs: UPDATE_TIMEOUT_MS, signal },
     );
     const after = await version();
-    if (after !== before) {
+    if (before === undefined) {
+      logger.info(`yt-dlp ${after} reinstalled`);
+    } else if (after !== before) {
       logger.info(`yt-dlp updated ${before} -> ${after}`);
     } else {
       logger.info(`yt-dlp ${after}, no newer version found`);
