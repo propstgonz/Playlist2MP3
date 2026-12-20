@@ -272,7 +272,8 @@ export class SpotifyClient implements PlaylistSource {
     }
     try {
       const full = await this.fetchFullPlaylist(playlistId, signal);
-      if (full.tracks.length < embed.tracks.length) {
+      const trusted = full.complete && full.tracks.length > 0;
+      if (!trusted && full.tracks.length < embed.tracks.length) {
         this.logger.warn(
           `Full list returned ${full.tracks.length} tracks but the embed page listed ${embed.tracks.length}; using the embed list`,
         );

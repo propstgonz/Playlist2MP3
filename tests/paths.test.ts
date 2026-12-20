@@ -112,3 +112,7 @@ test("a case-only rename never overwrites a distinct file on a case-sensitive di
     assert.equal(await readFile(join(dir, "song.mp3"), "utf8"), "indexed");
   });
 });
+
+test("a file name never starts with a dot, which would hide it", () => {
+  assert.equal(renderFileName("{artists} - {title}", makeTrack("d", "Hold On Loosely", { artists: [".38 Special"] })), "_38 Special - Hold On Loosely.mp3");
+});

@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 export const TEMP_SUFFIX = ".playlist2mp3-tmp";
+export const RENAME_SUFFIX = ".playlist2mp3-renaming";
 
 function hasCode(error: unknown, code: string): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === code;
@@ -43,9 +44,11 @@ export async function readTextIfExists(path: string): Promise<string | undefined
 
 export async function listMp3Files(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true });
-  return entries
+  const names = entries
     .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".mp3"))
     .map((entry) => entry.name);
+  const withContent = await Promise.all(names.map((name) => fileExists(join(dir, name))));
+  return names.filter((_, index) => withContent[index]);
 }
 
 async function moveFile(from: string, to: string): Promise<void> {
@@ -86,9 +89,14 @@ export async function renameNoOverwrite(from: string, to: string): Promise<boole
     if ((await readdir(dirname(to))).includes(basename(to))) {
       return false;
     }
-    const bridge = `${from}${TEMP_SUFFIX}`;
+    const bridge = `${from}${RENAME_SUFFIX}`;
     await rename(from, bridge);
-    await rename(bridge, to);
+    try {
+      await rename(bridge, to);
+    } catch (error) {
+      await rename(bridge, from);
+      throw error;
+    }
     return true;
   }
   await rename(from, to);
@@ -112,6 +120,19 @@ export async function purgeTempFiles(dir: string): Promise<number> {
     await removeIfExists(join(dir, name));
   }
   return leftovers.length;
+}
+
+export async function recoverInterruptedRenames(dir: string): Promise<number> {
+  const names = await readdir(dir);
+  let recovered = 0;
+  for (const name of names.filter((entry) => entry.endsWith(RENAME_SUFFIX))) {
+    const original = name.slice(0, -RENAME_SUFFIX.length);
+    if (!names.includes(original)) {
+      await rename(join(dir, name), join(dir, original));
+      recovered += 1;
+    }
+  }
+  return recovered;
 }
 
 export async function writeIfChanged(path: string, content: string): Promise<boolean> {

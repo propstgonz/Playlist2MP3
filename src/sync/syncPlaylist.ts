@@ -1,4 +1,5 @@
-import { mkdir, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { AppConfig, PlaylistSummary, SpotifyTrack, SyncMode } from "../types/index.js";
 import { errorMessage, type Logger } from "../utils/logger.js";
@@ -8,6 +9,7 @@ import {
   fileExists,
   listMp3Files,
   purgeTempFiles,
+  recoverInterruptedRenames,
   removeIfExists,
   renameNoOverwrite,
   writeFileAtomic,
@@ -71,22 +73,34 @@ function imageKey(url: string): string {
   }
 }
 
+interface CoverState {
+  readonly cover: string | undefined;
+  readonly coverHash: string | undefined;
+}
+
+function hashOf(content: Uint8Array): string {
+  return createHash("sha256").update(content).digest("hex");
+}
+
 async function syncCover(
   dir: string,
   fileName: string,
   url: string | undefined,
-  owned: string | undefined,
+  owned: CoverState,
   dryRun: boolean,
   ops: PipelineOps,
   logger: Logger,
-): Promise<string | undefined> {
+): Promise<CoverState> {
   if (url === undefined) {
     return owned;
   }
   const path = join(dir, fileName);
   const exists = await fileExists(path);
-  if (exists && (owned === undefined || imageKey(owned) === imageKey(url))) {
+  if (exists && (owned.cover === undefined || imageKey(owned.cover) === imageKey(url))) {
     return owned;
+  }
+  if (exists && owned.coverHash !== undefined && hashOf(await readFile(path)) !== owned.coverHash) {
+    return { cover: undefined, coverHash: undefined };
   }
   if (dryRun) {
     logger.info(`[dry run] would save the playlist cover to "${fileName}"`);
@@ -103,7 +117,7 @@ async function syncCover(
     return owned;
   }
   logger.info(`Playlist cover saved to "${fileName}"`);
-  return url;
+  return { cover: url, coverHash: hashOf(image) };
 }
 
 function emptySummary(name: string, error: string): PlaylistSummary {
@@ -133,14 +147,15 @@ export async function syncPlaylist(
         (fetched.unavailable > 0 ? `, ${fetched.unavailable} unavailable on Spotify (not downloaded)` : "") +
         (fetched.source === "embed" ? " [embed list]" : ""),
     );
-    const complete = fetched.complete || tracks.length < fetched.tracks.length;
+    const listIsCurrent = fetched.source === "full" || target.maxTracks !== undefined;
+    const complete = (fetched.complete && listIsCurrent) || tracks.length < fetched.tracks.length;
     if (!complete) {
-      logger.warn("The track list may be incomplete (embed list capped at 100). Nothing will be removed this cycle.");
+      logger.warn("The track list may be incomplete or out of date. Nothing will be removed this cycle.");
     }
 
     const loaded = exists
       ? await loadManifest(dir, !dryRun)
-      : { tracks: new Map<string, string>(), tags: new Map<string, TagState>(), cover: undefined, status: "missing" as const };
+      : { tracks: new Map<string, string>(), tags: new Map<string, TagState>(), cover: undefined, coverHash: undefined, status: "missing" as const };
     if (loaded.status === "corrupt") {
       logger.warn(
         dryRun
@@ -149,6 +164,10 @@ export async function syncPlaylist(
       );
     }
     if (exists && !dryRun) {
+      const recovered = await recoverInterruptedRenames(dir);
+      if (recovered > 0) {
+        logger.info(`Recovered ${recovered} files left halfway through a rename by an interrupted run`);
+      }
       const purged = await purgeTempFiles(dir);
       if (purged > 0) {
         logger.info(`Removed ${purged} unfinished temporary files left by an interrupted run`);
@@ -178,10 +197,11 @@ export async function syncPlaylist(
     const adopted = plan.actions.filter((a) => a.kind === "keep" && a.adopted).length;
     const unchanged = plan.actions.filter((a) => a.kind === "keep").length;
     const positions = new Map(tracks.map((track) => [track.id, track.position]));
-    const wantedTag = (id: string): TagState => ({
-      album: target.name,
-      position: positions.get(id) ?? loaded.tags.get(id)?.position,
-    });
+    const wantedTag = (id: string): TagState => {
+      const listed = positions.get(id);
+      const stored = loaded.tags.get(id)?.position;
+      return { album: target.name, position: fetched.source === "embed" ? (stored ?? listed) : (listed ?? stored) };
+    };
     const retagIds = [...plan.manifest.keys()].filter((id) => {
       const current = loaded.tags.get(id);
       const wanted = wantedTag(id);
@@ -195,7 +215,7 @@ export async function syncPlaylist(
       logger.info(
         `[dry run] ${downloads.length} to download, ${renames.length} to rename, ${removals.length} to remove, ${unchanged} unchanged (${adopted} adopted), ${retagIds.length} to retag`,
       );
-      await syncCover(dir, `${sanitizeSegment(target.name)}.jpg`, fetched.coverUrl, loaded.cover, true, deps.ops, logger);
+      await syncCover(dir, `${sanitizeSegment(target.name)}.jpg`, fetched.coverUrl, loaded, true, deps.ops, logger);
       return {
         name: target.name,
         total: tracks.length,
@@ -211,12 +231,12 @@ export async function syncPlaylist(
 
     const manifest = new Map(plan.manifest);
     const tags = new Map(loaded.tags);
-    let coverMarker = loaded.cover;
+    let coverState: CoverState = { cover: loaded.cover, coverHash: loaded.coverHash };
     let saving: Promise<unknown> = Promise.resolve();
     const persist = (): Promise<unknown> => {
-      saving = saving.then(() =>
-        writeIfChanged(manifestPath(dir), serializeManifest(manifest, { tags, cover: coverMarker })),
-      );
+      const write = (): Promise<boolean> =>
+        writeIfChanged(manifestPath(dir), serializeManifest(manifest, { tags, ...coverState }));
+      saving = saving.then(write, write);
       return saving;
     };
 
@@ -250,6 +270,9 @@ export async function syncPlaylist(
     }
     let retagged = 0;
     for (const id of retagIds) {
+      if (signal?.aborted) {
+        break;
+      }
       const file = manifest.get(id);
       if (file === undefined) {
         continue;
@@ -293,8 +316,17 @@ export async function syncPlaylist(
           failed += 1;
           return;
         }
+        if (outcome.status === "exists" && [...manifest.values()].includes(action.file)) {
+          failed += 1;
+          logger.warn(`Not saved: ${label(action.track)}, because "${action.file}" still belongs to another song`);
+          return;
+        }
         manifest.set(action.track.id, action.file);
-        tags.set(action.track.id, { album: target.name, position: action.track.position });
+        if (outcome.status === "downloaded") {
+          tags.set(action.track.id, { album: target.name, position: action.track.position });
+        } else {
+          tags.delete(action.track.id);
+        }
         await persist();
         if (outcome.status === "downloaded") {
           downloaded += 1;
@@ -306,7 +338,7 @@ export async function syncPlaylist(
     await saving;
 
     await writeIfChanged(join(dir, `${sanitizeSegment(target.name)}.m3u`), buildM3u(tracks, manifest));
-    coverMarker = await syncCover(dir, `${sanitizeSegment(target.name)}.jpg`, fetched.coverUrl, coverMarker, false, deps.ops, logger);
+    coverState = await syncCover(dir, `${sanitizeSegment(target.name)}.jpg`, fetched.coverUrl, coverState, false, deps.ops, logger);
     await persist();
 
     logger.info(

@@ -26,7 +26,7 @@ const REMASTER_PATTERN = /\b(?:\d{4}\s+)?(?:digital(?:ly)?\s+)?remaster(?:ed)?(?
 const FEATURING_PATTERN = /\b(?:feat|ft|featuring)\b\s+.*$/g;
 
 export function normalizeText(raw: string): string {
-  return raw
+  const words = raw
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
@@ -36,6 +36,7 @@ export function normalizeText(raw: string): string {
     .replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
+  return words || raw.trim().toLowerCase();
 }
 
 export function stripNoise(normalized: string): string {
