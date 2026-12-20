@@ -30,7 +30,7 @@ export interface AppState {
   readonly etag: string;
   readonly defaults: JsonObject;
   readonly options: JsonObject;
-  readonly applied: AppliedSettings;
+  readonly applied: AppliedSettings | undefined;
   readonly needsStart: readonly StartSetting[];
   readonly redirectUri: string;
   readonly account: AccountState;
