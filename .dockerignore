@@ -13,3 +13,6 @@ docker-compose.override.yml
 README.md
 config
 scripts
+web/dist
+web/.astro
+web/node_modules
