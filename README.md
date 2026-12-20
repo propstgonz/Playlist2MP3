@@ -42,7 +42,7 @@ In your music folder you get one subfolder per playlist, with the MP3s, the play
 
 ## The web page
 
-It is in Spanish. Screens, in the side menu:
+It is in Spanish. Screens, in the menu at the top:
 
 | Screen | What it is for |
 |---|---|
@@ -127,7 +127,7 @@ Older versions kept the music folder in a `.env` file and had no web page. To up
 
 The start file reads the music folder from your `.env`, saves it as `musicDir` in `config/config.json`, and keeps a copy of the old file as `.env.bak` (`.env.bak.2` and so on if one exists). If `.env` had other lines, they stay in `.env`. Because the folder is the same, the songs already there are recognized and **not downloaded again**. If your `.env` used a variable such as `${HOME}`, the script asks you to write the full path in `musicDir` instead.
 
-**Going back to the old version:** get the old version again (`git checkout <old version>`), delete `docker-compose.override.yml`, rename `.env.bak` to `.env`, and remove the `musicDir`, `web` and `spotify` keys from `config/config.json` (the old version rejects keys it doesn't know). Then run `docker compose up -d --build`.
+**Going back to the old version:** get the old version again (`git checkout <old version>`), delete `docker-compose.override.yml`, rename `.env.bak` to `.env`, and remove the `musicDir`, `web` and `spotify` keys, and any `enabled` inside `playlists`, from `config/config.json` (the old version rejects keys it doesn't know). Then run `docker compose up -d --build`.
 
 ## Reference
 
