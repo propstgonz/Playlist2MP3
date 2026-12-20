@@ -5,5 +5,4 @@ services:
     restart: unless-stopped
     init: true
     volumes:
-      - ${MUSIC_HOST_DIR:?Set MUSIC_HOST_DIR in .env}:/music
-      - ./config:/config:ro
+      - ./config:/config
