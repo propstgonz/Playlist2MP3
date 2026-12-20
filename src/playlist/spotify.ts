@@ -105,6 +105,7 @@ export interface PlaylistFetchResult extends SpotifyPlaylist {
   readonly revision?: string | undefined;
   readonly origin?: PlaylistOrigin;
   readonly degraded?: boolean;
+  readonly unavailableIds?: readonly string[];
   readonly name?: string | undefined;
   readonly isPrivate?: boolean;
 }
@@ -330,6 +331,7 @@ export class SpotifyClient implements PlaylistSource {
     let name: string | undefined;
     let coverUrl: string | undefined;
     let unavailable = 0;
+    const unavailableIds: string[] = [];
     let offset = 0;
     let total = 0;
 
@@ -351,6 +353,7 @@ export class SpotifyClient implements PlaylistSource {
         const mapped = item.itemV2?.data ? mapPartnerTrack(item.itemV2.data, offset + index + 1) : undefined;
         if (mapped === "unavailable") {
           unavailable += 1;
+          unavailableIds.push(...(TRACK_URI_PATTERN.exec(item.itemV2?.data?.uri ?? "")?.slice(1) ?? []));
         } else if (mapped !== undefined && !collected.has(mapped.id)) {
           collected.set(mapped.id, mapped);
         }
@@ -364,7 +367,7 @@ export class SpotifyClient implements PlaylistSource {
         await abortableSleep(this.pageDelayMs, signal);
       }
     }
-    return { tracks: [...collected.values()], unavailable, complete: offset >= total, revision, name, coverUrl };
+    return { tracks: [...collected.values()], unavailable, unavailableIds, complete: offset >= total, revision, name, coverUrl };
   }
 
   async getPlaylist(playlistId: string, signal?: AbortSignal): Promise<PlaylistFetchResult> {

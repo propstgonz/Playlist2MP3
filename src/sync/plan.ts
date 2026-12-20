@@ -9,6 +9,7 @@ export interface PlanInput {
   readonly complete: boolean;
   readonly fileNameTemplate: string;
   readonly renames?: boolean;
+  readonly retained?: ReadonlySet<string>;
 }
 
 export type PlanAction =
@@ -21,6 +22,7 @@ export interface SyncPlan {
   readonly actions: readonly PlanAction[];
   readonly manifest: ReadonlyMap<string, string>;
   readonly removalsBlocked: number;
+  readonly retained: number;
 }
 
 function key(fileName: string): string {
@@ -101,11 +103,16 @@ export function buildPlan(input: PlanInput): SyncPlan {
 
   const removalsAllowed = input.mode === "mirror" && input.complete && input.tracks.length > 0;
   let removalsBlocked = 0;
+  let retained = 0;
   for (const [id, file] of [...manifest]) {
     if (listed.has(id)) {
       continue;
     }
     if (input.mode !== "mirror") {
+      continue;
+    }
+    if (input.retained?.has(id)) {
+      retained += 1;
       continue;
     }
     if (!removalsAllowed) {
@@ -118,7 +125,7 @@ export function buildPlan(input: PlanInput): SyncPlan {
     }
   }
 
-  return { actions, manifest, removalsBlocked };
+  return { actions, manifest, removalsBlocked, retained };
 }
 
 export function buildM3u(

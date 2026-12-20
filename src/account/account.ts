@@ -30,8 +30,13 @@ export class AccountRequiredError extends NonRetryableError {
   }
 }
 
+export type LoginProblem = "link" | "denied" | "not-allowed" | "client-id" | "failed";
+
 export class LoginError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly problem: LoginProblem = "failed",
+  ) {
     super(message);
     this.name = "LoginError";
   }
@@ -246,12 +251,13 @@ export class WebApiAccount implements SpotifyAccount {
   async completeLogin(result: LoginResult, signal?: AbortSignal): Promise<AccountState> {
     const login = result.state === undefined ? undefined : this.#pendingLogins.get(result.state);
     if (result.state === undefined || login === undefined || login.expiresAt <= this.now()) {
-      throw new LoginError("This login link is unknown, was already used or is older than 10 minutes. Start the login again");
+      throw new LoginError("This login link is unknown, was already used or is older than 10 minutes. Start the login again", "link");
     }
     this.#pendingLogins.delete(result.state);
     if (result.error !== undefined) {
       throw new LoginError(
         result.error === "access_denied" ? "Access was not granted on Spotify" : "Spotify did not complete the login",
+        result.error === "access_denied" ? "denied" : "failed",
       );
     }
     if (!result.code) {
@@ -274,6 +280,7 @@ export class WebApiAccount implements SpotifyAccount {
         tokens.error === "invalid_client"
           ? "Spotify rejected the Client ID. Check it in your Spotify app"
           : `Spotify did not accept the login (status ${status}). Start the login again`,
+        tokens.error === "invalid_client" ? "client-id" : "failed",
       );
     }
     const secret: SpotifySecret = {
@@ -573,6 +580,7 @@ export class WebApiAccount implements SpotifyAccount {
     if (response.status === 403) {
       throw new LoginError(
         "Spotify does not let this user use the app. Add the user in the app's User Management, and check that the app owner has Premium",
+        "not-allowed",
       );
     }
     if (response.status === 429 && isQuotaError(body)) {

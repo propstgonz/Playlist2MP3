@@ -2,20 +2,22 @@ import type { ConfigStore } from "./config/store.js";
 import { ConfigError, parseConfig } from "./config/schema.js";
 import { UPDATE_INTERVAL_MS } from "./downloader/updater.js";
 import { MUSIC_NOT_MOUNTED } from "./setup/mount.js";
+import { sanitizeSegment } from "./filesystem/paths.js";
 import type { ServiceControl } from "./status/control.js";
 import { StatusHub } from "./status/hub.js";
 import type { ServicePhase, ServiceStatus } from "./status/types.js";
 import { describeCycle, runCycle, type CycleDeps } from "./sync/cycle.js";
 import { previewRemovals } from "./sync/preview.js";
 import { PlaylistWatcher, watchPlaylists } from "./sync/watch.js";
-import type { AppConfig, PlaylistSettings } from "./types/index.js";
+import type { AppConfig, PlaylistSettings, SyncMode } from "./types/index.js";
+import type { SyncTarget } from "./sync/syncPlaylist.js";
 import { abortableSleep } from "./utils/duration.js";
 import { configureLogger, errorMessage } from "./utils/logger.js";
 import type { RemovalPreview } from "./web/api.js";
 
 const RETRY_INTERVAL_MS = 15_000;
 
-export interface ServiceDeps extends Omit<CycleDeps, "reporter"> {
+export interface ServiceDeps extends Omit<CycleDeps, "reporter" | "wantedMode"> {
   readonly store: ConfigStore;
   readonly isMusicReady: () => Promise<boolean>;
   readonly updateDownloader: (signal: AbortSignal) => Promise<void>;
@@ -102,6 +104,22 @@ export class Service implements ServiceControl {
         await this.sleep(this.retryIntervalMs);
       }
     }
+  }
+
+  private wantedMode(target: SyncTarget): SyncMode | undefined {
+    const next = this.accepted;
+    if (next === undefined || next.dryRun) {
+      return undefined;
+    }
+    const folder = sanitizeSegment(target.name);
+    const listed = next.playlists.find(
+      (playlist) => playlist.enabled && playlist.playlistId === target.playlistId && sanitizeSegment(playlist.name) === folder,
+    );
+    if (listed !== undefined) {
+      return listed.mode;
+    }
+    const isRandom = target.maxTracks !== undefined && next.random.enabled && sanitizeSegment(next.random.name) === folder;
+    return isRandom ? next.random.mode : undefined;
   }
 
   private newWatcher(): PlaylistWatcher {
@@ -277,7 +295,7 @@ export class Service implements ServiceControl {
       if (signal.aborted) {
         return;
       }
-      const summary = await runCycle(config, { ...this.deps, reporter: this.hub }, signal, only);
+      const summary = await runCycle(config, { ...this.deps, reporter: this.hub, wantedMode: (target) => this.wantedMode(target) }, signal, only);
       this.watcher.record(summary.playlists);
       logger.info(describeCycle(summary, config.dryRun));
     } catch (error) {

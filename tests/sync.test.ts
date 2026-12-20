@@ -486,6 +486,26 @@ test("while the Spotify account fails, the anonymous list only adds songs, also 
   });
 });
 
+test("after a logout, songs still listed that only the account could play are kept until they leave the playlist", async () => {
+  await withTempDir(async (root) => {
+    const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
+    const lists = fakeSource({});
+    const source: PlaylistSource = { ...lists, accountSession: () => "none" };
+    const anonymous = { unavailable: 1, complete: true, source: "full" } as const;
+    lists.lists.set("p1", { tracks: [a, b, c], unavailable: 0, complete: true, source: "full", origin: "account" });
+    await cycle(config, source, fakeOps(), root);
+    const songs = async (): Promise<string[]> => (await files(root, "Rock")).filter((f) => f.endsWith(".mp3"));
+    for (let round = 0; round < 2; round += 1) {
+      lists.lists.set("p1", { ...anonymous, tracks: [a], unavailableIds: [b.id] });
+      assert.equal((await cycle(config, source, fakeOps(), root)).playlists[0]?.removed, round === 0 ? 1 : 0);
+      assert.deepEqual(await songs(), ["Artist - Alpha.mp3", "Artist - Beta.mp3"]);
+    }
+    lists.lists.set("p1", { ...anonymous, tracks: [a], unavailableIds: [] });
+    await cycle(config, source, fakeOps(), root);
+    assert.deepEqual(await songs(), ["Artist - Alpha.mp3"]);
+  });
+});
+
 test("a playlist that left the account library, or was never read with it, follows the normal rules", async () => {
   for (const [first, session] of [["account", "active"], ["anonymous", "failing"]] as const) {
     await withTempDir(async (root) => {
