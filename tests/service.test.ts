@@ -38,7 +38,6 @@ interface World {
   readGate: Promise<void> | undefined;
   resolving: () => void;
   musicReady: () => Promise<boolean>;
-  session: "none" | "active" | "failing";
   save(config: object): Promise<void>;
   until(condition: (status: ServiceStatus) => boolean): Promise<ServiceStatus>;
   start(): void;
@@ -84,7 +83,6 @@ async function withWorld(config: object | string | undefined, fn: (world: World)
         return read(id).revision ?? "";
       },
       findRandomPlaylist: async () => ({ playlistId: "random", name: "Mix" }),
-      accountSession: () => world.session,
     };
     const ops: PipelineOps = {
       resolve: async (track) => {
@@ -127,7 +125,6 @@ async function withWorld(config: object | string | undefined, fn: (world: World)
       readGate: undefined,
       resolving: () => undefined,
       musicReady: async () => true,
-      session: "none",
       until: (condition) =>
         new Promise((resolve, reject) => {
           const timer = setTimeout(() => reject(new Error(`never happened: ${JSON.stringify(service.status())}`)), 5000);
@@ -466,7 +463,7 @@ test("the status keeps bounded lists and survives a broken listener", () => {
   });
   const stop = hub.onStatus((status) => seen.push(status.recent.length));
   hub.playlistStarted("Rock", ROCK);
-  hub.playlistRead("Rock", { origin: "account", total: 300, unavailable: 1, pending: 300, removalsHeld: true });
+  hub.playlistRead("Rock", { total: 300, unavailable: 1, pending: 300, removalsHeld: true });
   for (let i = 0; i < 300; i += 1) {
     hub.trackStarted("Rock", { trackId: `t${i}`, label: `Song ${i}` });
     hub.trackFinished("Rock", `t${i}`, { label: `Song ${i}`, stage: "searching", reason: "none" });
@@ -478,7 +475,7 @@ test("the status keeps bounded lists and survives a broken listener", () => {
   assert.equal(active.length, 0);
   assert.equal(playlists[0]?.failures.length, 200);
   assert.equal(playlists[0]?.failures.at(-1)?.trackId, "t299");
-  assert.deepEqual([playlists[0]?.pending, playlists[0]?.removalsHeld, playlists[0]?.origin], [0, true, "account"]);
+  assert.deepEqual([playlists[0]?.pending, playlists[0]?.removalsHeld], [0, true]);
   hub.playlistChecked("Rock", "down");
   assert.equal(hub.status().playlists[0]?.error, "down");
   hub.playlistChecked("Rock");
