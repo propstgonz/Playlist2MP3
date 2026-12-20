@@ -279,13 +279,19 @@ export class SpotifyClient implements PlaylistSource {
       total: page.entity.trackList.length,
       unavailable: mapEmbedTracks(page.entity).unavailable,
     };
-    if (embed.total < EMBED_TRACK_LIST_CAP || !page.session?.accessToken) {
+    if (!page.session?.accessToken) {
       return embed;
     }
     try {
-      const variables = { uri: `spotify:playlist:${playlistId}`, offset: 0, limit: 1, enableWatchFeedEntrypoint: false };
+      const variables = { uri: `spotify:playlist:${playlistId}`, offset: 0, limit: PAGE_SIZE, enableWatchFeedEntrypoint: false };
       const data = (await pathfinderQuery(this.context(), "fetchPlaylist", variables, signal)) as PartnerPlaylistData | undefined;
-      return { ...embed, total: data?.playlistV2?.content?.totalCount ?? embed.total };
+      const content = data?.playlistV2?.content;
+      if (content === undefined) {
+        return embed;
+      }
+      const items = content.items ?? [];
+      const unavailable = items.filter((item, index) => item.itemV2?.data !== undefined && mapPartnerTrack(item.itemV2.data, index + 1) === "unavailable").length;
+      return { ...embed, total: (content.totalCount ?? items.length) - unavailable, unavailable };
     } catch (error) {
       if (signal?.aborted) {
         throw error;
