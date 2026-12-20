@@ -102,6 +102,7 @@ function hashOf(url: string): string {
 
 interface RouterOptions {
   readonly embedTracks?: readonly unknown[];
+  readonly embedEntity?: Record<string, unknown>;
   readonly withSession?: boolean;
   readonly embedStatus?: number;
   readonly pathfinder?: (url: string, callIndex: number) => Response;
@@ -137,7 +138,7 @@ function makeFetch(options: RouterOptions): { fetch: typeof fetch; calls: string
       if (options.embedStatus !== undefined) {
         return new Response("", { status: options.embedStatus });
       }
-      return new Response(embedHtml({ trackList: options.embedTracks ?? [] }, options.withSession ?? true), { status: 200 });
+      return new Response(embedHtml({ trackList: options.embedTracks ?? [], ...options.embedEntity }, options.withSession ?? true), { status: 200 });
     }
     return new Response("unexpected", { status: 500 });
   }) as typeof fetch;
@@ -187,6 +188,24 @@ test("maps artists, album, duration, year and the largest cover", async () => {
     assert.equal(track?.durationMs, 200_001);
     assert.equal(track?.releaseYear, 1989);
     assert.equal(track?.coverUrl, "large.jpg");
+  });
+});
+
+test("returns the largest playlist cover, falling back to the cover art sources", async () => {
+  const pathfinder = (): Response => new Response(partnerPage([partnerTrack(1)], 1), { status: 200 });
+  const visual = makeFetch({
+    pathfinder,
+    embedEntity: {
+      coverArt: { sources: [{ url: "art.jpg", width: null }] },
+      visualIdentity: { image: [{ url: "64.jpg", maxWidth: 64 }, { url: "640.jpg", maxWidth: 640 }, { url: "300.jpg", maxWidth: 300 }] },
+    },
+  });
+  await withFetch(visual.fetch, async () => {
+    assert.equal((await client().getPlaylist("p")).coverUrl, "640.jpg");
+  });
+  const fallback = makeFetch({ withSession: false, embedEntity: { coverArt: { sources: [{ url: "art.jpg", width: null }] }, visualIdentity: null } });
+  await withFetch(fallback.fetch, async () => {
+    assert.equal((await client().getPlaylist("p")).coverUrl, "art.jpg");
   });
 });
 

@@ -4,7 +4,7 @@ import { withRetry } from "../utils/retry.js";
 import { commitFile, removeIfExists } from "../filesystem/files.js";
 import { resolveSource, type ResolvedSource } from "../resolver/resolve.js";
 import { runYtDlp, type CommandRunner } from "../resolver/search.js";
-import { setAlbum, tagMp3 } from "../audio/tag.js";
+import { fetchCover, setAlbum, tagMp3 } from "../audio/tag.js";
 import { downloadMp3 } from "./download.js";
 
 export interface PipelineOps {
@@ -12,6 +12,7 @@ export interface PipelineOps {
   readonly download: (source: ResolvedSource, tempDir: string, trackId: string, quality: string, signal?: AbortSignal) => Promise<string>;
   readonly tag: (filePath: string, track: SpotifyTrack, album: string, logger: Logger) => Promise<void>;
   readonly setAlbum: (filePath: string, album: string) => Promise<void>;
+  readonly fetchImage: (url: string, logger: Logger) => Promise<Buffer | undefined>;
   readonly commit: (tempPath: string, finalPath: string) => Promise<boolean>;
 }
 
@@ -22,6 +23,7 @@ export function createPipelineOps(run: CommandRunner = runYtDlp): PipelineOps {
       downloadMp3(source.candidate, tempDir, trackId, quality, run, signal),
     tag: tagMp3,
     setAlbum,
+    fetchImage: fetchCover,
     commit: commitFile,
   };
 }

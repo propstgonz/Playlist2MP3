@@ -37,6 +37,7 @@ function fakeSource(lists: Record<string, readonly SpotifyTrack[]>, failing: rea
 interface FakeOps extends PipelineOps {
   readonly resolved: string[];
   readonly retagged: string[];
+  readonly images: string[];
   maxActive: number;
 }
 
@@ -45,6 +46,7 @@ function fakeOps(failIds: readonly string[] = []): FakeOps {
   const result: FakeOps = {
     resolved: [],
     retagged: [],
+    images: [],
     maxActive: 0,
     resolve: async (track) => {
       result.resolved.push(track.id);
@@ -67,6 +69,10 @@ function fakeOps(failIds: readonly string[] = []): FakeOps {
     },
     tag: async () => undefined,
     setAlbum: async (path, album) => void result.retagged.push(`${basename(path)}|${album}`),
+    fetchImage: async (url) => {
+      result.images.push(url);
+      return Buffer.from(`image-${url}`);
+    },
     commit: commitFile,
   };
   return result;
@@ -277,5 +283,43 @@ test("a random mirror folder still drops old songs when only the first maxTracks
     const summary = await cycle(config, source, fakeOps(), root);
     assert.equal(summary.playlists[0]?.removed, 1);
     assert.deepEqual(await files(root, "Aleatoria"), [".playlist2mp3.json", "Aleatoria.m3u", "Artist - Alpha.mp3", "Artist - Gamma.mp3"]);
+  });
+});
+
+test("the playlist cover is saved once as <playlist>.jpg and replaced only when Spotify changes it", async () => {
+  await withTempDir(async (root) => {
+    const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
+    const source = fakeSource({ p1: [a] });
+    source.lists.set("p1", { tracks: [a], unavailable: 0, complete: true, source: "full", coverUrl: "cover-1" });
+    const first = fakeOps();
+    await cycle(config, source, first, root);
+    const cover = join(root, "music", "Rock", "Rock.jpg");
+    assert.equal(await readFile(cover, "utf8"), "image-cover-1");
+    assert.deepEqual(first.images, ["cover-1"]);
+    source.lists.set("p1", { tracks: [a], unavailable: 0, complete: true, source: "full", coverUrl: "https://image-cdn-ak.spotifycdn.com/image/one" });
+    await cycle(config, source, fakeOps(), root);
+    source.lists.set("p1", { tracks: [a], unavailable: 0, complete: true, source: "full", coverUrl: "https://image-cdn-fa.spotifycdn.com/image/one" });
+    const second = fakeOps();
+    await cycle(config, source, second, root);
+    assert.deepEqual(second.images, []);
+    source.lists.set("p1", { tracks: [a], unavailable: 0, complete: true, source: "full", coverUrl: "cover-2" });
+    await cycle(config, source, fakeOps(), root);
+    assert.equal(await readFile(cover, "utf8"), "image-cover-2");
+  });
+});
+
+test("a <playlist>.jpg the user put in the folder is never replaced, and dry run saves no cover", async () => {
+  await withTempDir(async (root) => {
+    const source = fakeSource({ p1: [a] });
+    source.lists.set("p1", { tracks: [a], unavailable: 0, complete: true, source: "full", coverUrl: "cover-1" });
+    const dry = fakeOps();
+    await cycle(makeConfig({ dryRun: true, playlists: playlists(["Rock", "p1"]) }), source, dry, root);
+    assert.deepEqual(dry.images, []);
+    await mkdir(join(root, "music", "Rock"), { recursive: true });
+    await writeFile(join(root, "music", "Rock", "Rock.jpg"), "mine");
+    const ops = fakeOps();
+    await cycle(makeConfig({ playlists: playlists(["Rock", "p1"]) }), source, ops, root);
+    assert.deepEqual(ops.images, []);
+    assert.equal(await readFile(join(root, "music", "Rock", "Rock.jpg"), "utf8"), "mine");
   });
 });
