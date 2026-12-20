@@ -147,3 +147,9 @@ test("m3u entries whose file name starts with # are not read as comments", () =>
   const m3u = buildM3u([one], new Map([["t1", "#1 Crush.mp3"]]));
   assert.equal(m3u.split("\n")[2], "./#1 Crush.mp3");
 });
+
+test("an indexed file is kept under its current name when renames are off", () => {
+  const result = plan({ tracks: [one], manifest: new Map([["t1", "Old Name.mp3"]]), diskFiles: ["Old Name.mp3"], renames: false });
+  assert.deepEqual(kinds(result.actions), ["keep:Old Name.mp3"]);
+  assert.equal(result.manifest.get("t1"), "Old Name.mp3");
+});

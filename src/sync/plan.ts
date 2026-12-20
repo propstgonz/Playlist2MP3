@@ -8,6 +8,7 @@ export interface PlanInput {
   readonly mode: SyncMode;
   readonly complete: boolean;
   readonly fileNameTemplate: string;
+  readonly renames?: boolean;
 }
 
 export type PlanAction =
@@ -64,7 +65,7 @@ export function buildPlan(input: PlanInput): SyncPlan {
     const current = manifest.get(track.id);
 
     if (current !== undefined) {
-      if (current === target) {
+      if (current === target || input.renames === false) {
         actions.push({ kind: "keep", track, file: current, adopted: false });
       } else if ((key(current) === key(target) && !exact.has(target)) || !occupied.has(key(target))) {
         occupied.delete(key(current));

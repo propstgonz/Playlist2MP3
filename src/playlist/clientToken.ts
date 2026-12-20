@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { BROWSER_HEADERS } from "./embedPage.js";
 import { NonRetryableError, withRetry } from "../utils/retry.js";
+import { withTimeout } from "../utils/duration.js";
 
 const CLIENT_TOKEN_URL = "https://clienttoken.spotify.com/v1/clienttoken";
 const GRANTED_RESPONSE_TYPE = "RESPONSE_GRANTED_TOKEN_RESPONSE";
@@ -43,7 +44,7 @@ export class SpotifyClientTokenProvider implements ClientTokenProvider {
             Accept: "application/json",
             "Content-Type": "application/json",
           },
-          signal,
+          signal: withTimeout(signal, 30_000),
           body: JSON.stringify({
             client_data: {
               client_version: WEB_PLAYER_VERSION,

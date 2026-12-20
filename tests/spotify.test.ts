@@ -402,3 +402,15 @@ test("retries a page that fails transiently instead of dropping to the embed lis
     assert.equal(result.complete, true);
   });
 });
+
+test("waits out a short rate limit instead of dropping to the embed list", async () => {
+  const router = makeFetch({
+    pathfinder: (_url, call) =>
+      call === 0
+        ? new Response("", { status: 429, headers: { "retry-after": "0.01" } })
+        : new Response(partnerPage([partnerTrack(1)], 1), { status: 200 }),
+  });
+  await withFetch(router.fetch, async () => {
+    assert.equal((await client().getPlaylist("p")).source, "full");
+  });
+});
