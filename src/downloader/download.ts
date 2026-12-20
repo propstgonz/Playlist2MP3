@@ -62,6 +62,7 @@ export async function downloadMp3(
     throw new DownloadError(`yt-dlp could not download ${candidate.url}: ${errorMessage(error)}`);
   }
   if (!(await fileExists(mp3Path))) {
+    await removeLeftovers(tempDir, basename(outputBase));
     throw new DownloadError(`yt-dlp finished but produced no MP3 for ${candidate.url}`);
   }
   return mp3Path;

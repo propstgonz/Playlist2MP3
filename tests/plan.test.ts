@@ -113,3 +113,37 @@ test("the m3u follows the Spotify order and lists only files that exist", () => 
   assert.equal(m3u, "#EXTM3U\n#EXTINF:200,Artist - Two\nArtist - Two.mp3\n#EXTINF:200,Artist - One\nArtist - One.mp3\n");
   assert.equal(buildM3u([one, two], new Map([["t2", "Artist - Two.mp3"]])).includes("One"), false);
 });
+
+test("a track listed twice in the playlist is planned once under its plain name", () => {
+  const result = plan({ tracks: [one, two, one] });
+  assert.deepEqual(kinds(result.actions), ["download:Artist - One.mp3", "download:Artist - Two.mp3"]);
+});
+
+test("on a case-sensitive disk the indexed file is resolved exactly and never confused with a case variant", () => {
+  const removal = plan({
+    tracks: [two],
+    manifest: new Map([["t1", "Artist - One.mp3"], ["t2", "Artist - Two.mp3"]]),
+    diskFiles: ["Artist - One.mp3", "Artist - Two.mp3", "artist - one.mp3"],
+  });
+  assert.deepEqual(kinds(removal.actions), ["keep:Artist - Two.mp3", "remove:Artist - One.mp3"]);
+  const caseRename = plan({
+    tracks: [one],
+    manifest: new Map([["t1", "artist - one.mp3"]]),
+    diskFiles: ["artist - one.mp3", "Artist - One.mp3"],
+  });
+  assert.deepEqual(kinds(caseRename.actions), ["keep:artist - one.mp3"]);
+});
+
+test("never removes a file that a track still in the playlist is indexed to", () => {
+  const result = plan({
+    tracks: [one],
+    manifest: new Map([["gone", "Artist - One.mp3"], ["t1", "Artist - One.mp3"]]),
+    diskFiles: ["Artist - One.mp3"],
+  });
+  assert.equal(result.actions.some((a) => a.kind === "remove"), false);
+});
+
+test("m3u entries whose file name starts with # are not read as comments", () => {
+  const m3u = buildM3u([one], new Map([["t1", "#1 Crush.mp3"]]));
+  assert.equal(m3u.split("\n")[2], "./#1 Crush.mp3");
+});

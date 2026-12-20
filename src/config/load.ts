@@ -11,9 +11,9 @@ export interface RuntimePaths {
 
 export function runtimePaths(env: NodeJS.ProcessEnv = process.env): RuntimePaths {
   return {
-    configFile: env["CONFIG_FILE"] ?? "/config/config.json",
-    musicDir: env["MUSIC_DIR"] ?? "/music",
-    tempDir: env["TEMP_DIR"] ?? "/tmp/playlist2mp3",
+    configFile: env["CONFIG_FILE"] || "/config/config.json",
+    musicDir: env["MUSIC_DIR"] || "/music",
+    tempDir: env["TEMP_DIR"] || "/tmp/playlist2mp3",
   };
 }
 

@@ -145,3 +145,46 @@ test("drops duplicate videos found on both YouTube Music and YouTube", () => {
   );
   assert.equal(result.verdicts.length, 1);
 });
+
+test("matches titles and artists written in non-Latin scripts", () => {
+  const japanese = makeTrack("t", "夜に駆ける", { artists: ["YOASOBI"], durationMs: 261_000 });
+  const russian = makeTrack("t", "Группа крови", { artists: ["Кино"], durationMs: 286_000 });
+  assert.notEqual(evaluateCandidates(japanese, [candidate({ title: "夜に駆ける", track: "夜に駆ける", artists: ["YOASOBI"], durationSec: 261 })], OPTIONS).best, undefined);
+  assert.notEqual(evaluateCandidates(russian, [candidate({ source: "youtube", title: "Кино - Группа крови", channel: "Uploads", durationSec: 286 })], OPTIONS).best, undefined);
+});
+
+test("keeps the song title when a featuring credit sits in the artist part of a video title", () => {
+  const track = makeTrack("t", "This Is What You Came For", { artists: ["Calvin Harris", "Rihanna"], durationMs: 222_000 });
+  const video = candidate({ source: "youtube", title: "Calvin Harris ft. Rihanna - This Is What You Came For (Official Video)", channel: "CalvinHarrisVEVO", durationSec: 222 });
+  assert.notEqual(evaluateCandidates(track, [video], OPTIONS).best, undefined);
+});
+
+test("variant words that belong to the song name do not allow variant versions", () => {
+  const track = makeTrack("t", "Live Forever", { artists: ["Oasis"], album: "Definitely Maybe", durationMs: 276_000 });
+  const studio = candidate({ title: "Live Forever", track: "Live Forever", artists: ["Oasis"], durationSec: 276 });
+  const live = candidate({ title: "Live Forever (Live at Knebworth)", track: "Live Forever (Live at Knebworth)", artists: ["Oasis"], durationSec: 276 });
+  const result = evaluateCandidates(track, [live, studio], OPTIONS);
+  assert.equal(result.best?.candidate, studio);
+  assert.deepEqual(result.verdicts.find((v) => v.candidate === live)?.rejections, ["live version"]);
+});
+
+test("keeps the title of a song named after its own artist", () => {
+  const track = makeTrack("t", "Bad Company", { artists: ["Bad Company"], durationMs: 290_000 });
+  const video = candidate({ source: "youtube", title: "Bad Company - Bad Company", channel: "Uploads", durationSec: 290 });
+  assert.notEqual(evaluateCandidates(track, [video], OPTIONS).best, undefined);
+});
+
+test("keeps a title made only of words that are usually video noise", () => {
+  const track = makeTrack("t", "Clean", { artists: ["Taylor Swift"], durationMs: 271_000 });
+  const song = candidate({ title: "Clean", track: "Clean", artists: ["Taylor Swift"], durationSec: 271 });
+  assert.notEqual(evaluateCandidates(track, [song], OPTIONS).best, undefined);
+});
+
+test("an auto-generated Topic channel counts as official for artists starting with The", () => {
+  const track = makeTrack("t", "Blinding Lights", { artists: ["The Weeknd"], durationMs: 200_000 });
+  const topic = candidate({ source: "youtube", title: "Blinding Lights", channel: "The Weeknd - Topic" });
+  const plain = candidate({ source: "youtube", title: "Blinding Lights", channel: "The Weeknd" });
+  const result = evaluateCandidates(track, [topic, plain], OPTIONS);
+  const score = (c: Candidate): number | undefined => result.verdicts.find((v) => v.candidate === c)?.score;
+  assert.equal((score(topic) ?? 0) - (score(plain) ?? 0), 5);
+});

@@ -94,22 +94,36 @@ export async function discoverQueryHash(
 export class QueryHashProvider {
   private readonly hashes = new Map<PathfinderOperation, string>();
   private readonly lastDiscovery = new Map<PathfinderOperation, number>();
+  private readonly pending = new Map<PathfinderOperation, Promise<string | undefined>>();
 
   get(operation: PathfinderOperation): string {
     return this.hashes.get(operation) ?? KNOWN_QUERY_HASHES[operation];
   }
 
-  async refresh(operation: PathfinderOperation, signal?: AbortSignal): Promise<string | undefined> {
+  async refresh(operation: PathfinderOperation, rejectedHash: string, signal?: AbortSignal): Promise<string | undefined> {
+    const current = this.get(operation);
+    if (current !== rejectedHash) {
+      return current;
+    }
+    const inFlight = this.pending.get(operation);
+    if (inFlight !== undefined) {
+      return inFlight;
+    }
     const last = this.lastDiscovery.get(operation);
     if (last !== undefined && Date.now() - last < REDISCOVERY_COOLDOWN_MS) {
       return undefined;
     }
     this.lastDiscovery.set(operation, Date.now());
-    const found = await discoverQueryHash(operation, signal);
-    if (found === undefined || found === this.get(operation)) {
-      return undefined;
-    }
-    this.hashes.set(operation, found);
-    return found;
+    const discovery = discoverQueryHash(operation, signal)
+      .then((found) => {
+        if (found === undefined || found === this.get(operation)) {
+          return undefined;
+        }
+        this.hashes.set(operation, found);
+        return found;
+      })
+      .finally(() => this.pending.delete(operation));
+    this.pending.set(operation, discovery);
+    return discovery;
   }
 }

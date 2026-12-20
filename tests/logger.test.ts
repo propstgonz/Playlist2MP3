@@ -23,3 +23,24 @@ test("validates time zones", () => {
   assert.equal(isValidTimezone("Europe/Madrid"), true);
   assert.equal(isValidTimezone("Not/AZone"), false);
 });
+
+test("timestamps default to UTC when no time zone is configured", () => {
+  const previousTz = process.env["TZ"];
+  process.env["TZ"] = "Pacific/Kiritimati";
+  try {
+    configureLogger({ timezone: undefined });
+    logLines.length = 0;
+    const before = new Date().toISOString().slice(0, 16).replace("T", " ");
+    rootLogger.info("tick");
+    const after = new Date().toISOString().slice(0, 16).replace("T", " ");
+    const stamp = (logLines[0] ?? "").slice(0, 16);
+    assert.equal(stamp === before || stamp === after, true);
+  } finally {
+    if (previousTz === undefined) {
+      delete process.env["TZ"];
+    } else {
+      process.env["TZ"] = previousTz;
+    }
+    configureLogger({ timezone: undefined });
+  }
+});

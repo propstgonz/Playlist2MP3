@@ -63,3 +63,22 @@ test("runWithSemaphore shares one limit across multiple independent calls", asyn
 
   assert.equal(maxActive <= 2, true);
 });
+
+test("on abort it waits for work already running before rejecting", async () => {
+  const controller = new AbortController();
+  let finished = false;
+
+  const run = runWithSemaphore(
+    new Semaphore(1),
+    [1, 2],
+    async () => {
+      controller.abort();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      finished = true;
+    },
+    controller.signal,
+  );
+
+  await assert.rejects(run);
+  assert.equal(finished, true);
+});

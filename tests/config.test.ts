@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConfigError, extractPlaylistId, parseConfig } from "../src/config/schema.js";
-import { loadConfig } from "../src/config/load.js";
+import { loadConfig, runtimePaths } from "../src/config/load.js";
 import { parseDuration } from "../src/utils/duration.js";
 
 const URL_A = "https://open.spotify.com/playlist/1111111111111111111111";
@@ -112,6 +112,8 @@ test("accepts Spotify playlist links in their common shapes", () => {
   assert.equal(extractPlaylistId("https://open.spotify.com/intl-es/playlist/37i9dQZF1DXcBWIGoYBM5M"), "37i9dQZF1DXcBWIGoYBM5M");
   assert.equal(extractPlaylistId("spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"), "37i9dQZF1DXcBWIGoYBM5M");
   assert.equal(extractPlaylistId("https://open.spotify.com/album/37i9dQZF1DXcBWIGoYBM5M"), undefined);
+  assert.equal(extractPlaylistId("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5"), undefined);
+  assert.equal(extractPlaylistId("spotify:playlist:37i9dQZF1DXcBWIGoYBM5Mx"), undefined);
 });
 
 test("parses human durations", () => {
@@ -144,4 +146,12 @@ test("loadConfig reports a missing file, broken JSON and invalid content", async
 test("the example configuration file is valid", async () => {
   const config = await loadConfig(join(process.cwd(), "config", "config.example.json"));
   assert.equal(config.playlists.length > 0, true);
+});
+
+test("blank path variables fall back to the container defaults", () => {
+  assert.deepEqual(runtimePaths({ CONFIG_FILE: "", MUSIC_DIR: "", TEMP_DIR: "" }), {
+    configFile: "/config/config.json",
+    musicDir: "/music",
+    tempDir: "/tmp/playlist2mp3",
+  });
 });

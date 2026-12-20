@@ -33,7 +33,7 @@ export function normalizeText(raw: string): string {
     .replace(/[，、]/g, ",")
     .replace(/&/g, " and ")
     .replace(/['’`]/g, "")
-    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -47,12 +47,13 @@ export function stripNoise(normalized: string): string {
 }
 
 export function coreTitle(raw: string, cutDashSuffix: boolean): string {
-  let title = raw.replace(/\([^)]*\)|\[[^\]]*\]/g, " ");
-  if (cutDashSuffix) {
-    title = title.split(/\s[-–—]\s/)[0] ?? title;
-  }
-  const normalized = normalizeText(title).replace(REMASTER_PATTERN, " ").replace(FEATURING_PATTERN, " ");
-  return stripNoise(normalized.replace(/\s+/g, " ").trim());
+  const parts = raw.replace(/\([^)]*\)|\[[^\]]*\]/g, " ").split(/\s[-–—]\s/);
+  const normalized = (cutDashSuffix ? parts.slice(0, 1) : parts)
+    .map((part) => normalizeText(part).replace(REMASTER_PATTERN, " ").replace(FEATURING_PATTERN, " "))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return stripNoise(normalized) || normalized;
 }
 
 export function normalizeArtist(raw: string): string {

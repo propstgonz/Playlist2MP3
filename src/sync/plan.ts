@@ -41,30 +41,32 @@ function assignFileNames(tracks: readonly SpotifyTrack[], template: string): Map
 }
 
 export function buildPlan(input: PlanInput): SyncPlan {
+  const tracks = [...new Map(input.tracks.map((track) => [track.id, track])).values()];
+  const exact = new Set(input.diskFiles);
   const onDisk = new Map(input.diskFiles.map((file) => [key(file), file]));
   const owners = new Map<string, string>();
   const manifest = new Map<string, string>();
   for (const [id, file] of input.manifest) {
-    const actual = onDisk.get(key(file));
+    const actual = exact.has(file) ? file : onDisk.get(key(file));
     if (actual !== undefined) {
       owners.set(key(actual), id);
       manifest.set(id, actual);
     }
   }
 
-  const desired = assignFileNames(input.tracks, input.fileNameTemplate);
+  const desired = assignFileNames(tracks, input.fileNameTemplate);
   const occupied = new Set(onDisk.keys());
-  const listed = new Set(input.tracks.map((track) => track.id));
+  const listed = new Set(tracks.map((track) => track.id));
   const actions: PlanAction[] = [];
 
-  for (const track of input.tracks) {
+  for (const track of tracks) {
     const target = desired.get(track.id) ?? renderFileName(input.fileNameTemplate, track);
     const current = manifest.get(track.id);
 
     if (current !== undefined) {
       if (current === target) {
         actions.push({ kind: "keep", track, file: current, adopted: false });
-      } else if (key(current) === key(target) || !occupied.has(key(target))) {
+      } else if ((key(current) === key(target) && !exact.has(target)) || !occupied.has(key(target))) {
         occupied.delete(key(current));
         occupied.add(key(target));
         manifest.set(track.id, target);
@@ -102,7 +104,9 @@ export function buildPlan(input: PlanInput): SyncPlan {
       continue;
     }
     manifest.delete(id);
-    actions.push({ kind: "remove", trackId: id, file });
+    if (![...manifest.values()].some((other) => key(other) === key(file))) {
+      actions.push({ kind: "remove", trackId: id, file });
+    }
   }
 
   return { actions, manifest, removalsBlocked };
@@ -118,7 +122,7 @@ export function buildM3u(
     if (file !== undefined) {
       lines.push(
         `#EXTINF:${Math.round(track.durationMs / 1000)},${track.artists.join(", ")} - ${track.title}`,
-        file,
+        file.startsWith("#") ? `./${file}` : file,
       );
     }
   }

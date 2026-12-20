@@ -24,8 +24,8 @@ const LOG_LEVELS: readonly LogLevel[] = ["debug", "info", "warn", "error"];
 const MIN_INTERVAL_MS = 60_000;
 const MAX_INTERVAL_MS = 20 * 86_400_000;
 const QUALITY_PATTERN = /^(best|(?:64|96|128|160|192|256|320)k)$/i;
-const PLAYLIST_URL_PATTERN = /^https:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?playlist\/([a-zA-Z0-9]+)(?:[?#].*)?$/;
-const PLAYLIST_URI_PATTERN = /^spotify:playlist:([a-zA-Z0-9]+)$/;
+const PLAYLIST_URL_PATTERN = /^https:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?playlist\/([a-zA-Z0-9]{22})(?:[?#].*)?$/;
+const PLAYLIST_URI_PATTERN = /^spotify:playlist:([a-zA-Z0-9]{22})$/;
 
 function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);

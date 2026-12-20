@@ -45,7 +45,8 @@ export async function pathfinderQuery(
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     const accessToken = await context.getAccessToken(forceTokenRefresh, signal);
     const clientToken = await context.clientTokens.getClientToken(signal);
-    const response = await fetch(buildUrl(operation, variables, context.hashes.get(operation)), {
+    const hash = context.hashes.get(operation);
+    const response = await fetch(buildUrl(operation, variables, hash), {
       signal,
       headers: {
         ...BROWSER_HEADERS,
@@ -76,7 +77,7 @@ export async function pathfinderQuery(
 
     const payload = (await response.json()) as PathfinderResponse;
     if (isPersistedQueryError(payload)) {
-      const refreshed = attempt < MAX_ATTEMPTS ? await context.hashes.refresh(operation, signal) : undefined;
+      const refreshed = attempt < MAX_ATTEMPTS ? await context.hashes.refresh(operation, hash, signal) : undefined;
       if (refreshed !== undefined) {
         context.logger.debug(`${operation}: query hash rotated, retrying with ${refreshed}`);
         continue;

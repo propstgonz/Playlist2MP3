@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { AppConfig, SpotifyTrack, SyncMode } from "../src/types/index.js";
 import type { PipelineOps } from "../src/downloader/pipeline.js";
 import type { PlaylistFetchResult, PlaylistSource } from "../src/playlist/spotify.js";
@@ -36,6 +36,7 @@ function fakeSource(lists: Record<string, readonly SpotifyTrack[]>, failing: rea
 
 interface FakeOps extends PipelineOps {
   readonly resolved: string[];
+  readonly retagged: string[];
   maxActive: number;
 }
 
@@ -43,6 +44,7 @@ function fakeOps(failIds: readonly string[] = []): FakeOps {
   let active = 0;
   const result: FakeOps = {
     resolved: [],
+    retagged: [],
     maxActive: 0,
     resolve: async (track) => {
       result.resolved.push(track.id);
@@ -64,6 +66,7 @@ function fakeOps(failIds: readonly string[] = []): FakeOps {
       return path;
     },
     tag: async () => undefined,
+    setAlbum: async (path, album) => void result.retagged.push(`${basename(path)}|${album}`),
     commit: commitFile,
   };
   return result;
@@ -217,5 +220,62 @@ test("the random playlist goes to its own folder, limited to maxTracks", async (
     assert.equal(summary.playlists[0]?.name, "Aleatoria");
     assert.equal(summary.playlists[0]?.downloaded, 2);
     assert.deepEqual(await files(root, "Aleatoria"), [".playlist2mp3.json", "Aleatoria.m3u", "Artist - Alpha.mp3", "Artist - Beta.mp3"]);
+  });
+});
+
+test("existing files get the playlist album tag once, then never again", async () => {
+  await withTempDir(async (root) => {
+    const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
+    const source = fakeSource({ p1: [a, b] });
+    await mkdir(join(root, "music", "Rock"), { recursive: true });
+    await writeFile(join(root, "music", "Rock", "Artist - Alpha.mp3"), "old download");
+    await writeFile(join(root, "music", "Rock", ".playlist2mp3.json"), JSON.stringify({ version: 1, tracks: { b2: { file: "Artist - Beta.mp3" } } }));
+    await writeFile(join(root, "music", "Rock", "Artist - Beta.mp3"), "indexed without album");
+    const first = fakeOps();
+    await cycle(config, source, first, root);
+    assert.deepEqual(first.retagged.sort(), ["Artist - Alpha.mp3|Rock", "Artist - Beta.mp3|Rock"]);
+    const second = fakeOps();
+    await cycle(config, source, second, root);
+    assert.deepEqual(second.retagged, []);
+  });
+});
+
+test("a track with a very long name is saved under its exact planned name and is not downloaded again", async () => {
+  await withTempDir(async (root) => {
+    const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
+    const long = makeTrack("l1", "x".repeat(195));
+    const source = fakeSource({ p1: [long] });
+    await cycle(config, source, fakeOps(), root);
+    assert.equal((await files(root, "Rock")).includes(`Artist - ${"x".repeat(191)}.mp3`), true);
+    const ops = fakeOps();
+    await cycle(config, source, ops, root);
+    assert.deepEqual(ops.resolved, []);
+  });
+});
+
+test("an adopted file whose album tag could not be set is retagged on the next cycle", async () => {
+  await withTempDir(async (root) => {
+    const config = makeConfig({ playlists: playlists(["Rock", "p1"]) });
+    const source = fakeSource({ p1: [a] });
+    await cycle(config, source, fakeOps(), root);
+    await writeFile(join(root, "music", "Rock", "Artist - Beta.mp3"), "old download");
+    source.lists.set("p1", { tracks: [a, b], unavailable: 0, complete: true, source: "full" });
+    await cycle(config, source, { ...fakeOps(), setAlbum: async () => Promise.reject(new Error("file locked")) }, root);
+    const next = fakeOps();
+    await cycle(config, source, next, root);
+    assert.equal(next.retagged.includes("Artist - Beta.mp3|Rock"), true);
+  });
+});
+
+test("a random mirror folder still drops old songs when only the first maxTracks of a capped list are used", async () => {
+  await withTempDir(async (root) => {
+    const config = makeConfig({ random: { enabled: true, name: "Aleatoria", maxTracks: 2, mode: "mirror" } });
+    const source = fakeSource({ random: [a, b, c] });
+    source.lists.set("random", { tracks: [a, b, c], unavailable: 0, complete: false, source: "embed" });
+    await cycle(config, source, fakeOps(), root);
+    source.lists.set("random", { tracks: [c, a, b], unavailable: 0, complete: false, source: "embed" });
+    const summary = await cycle(config, source, fakeOps(), root);
+    assert.equal(summary.playlists[0]?.removed, 1);
+    assert.deepEqual(await files(root, "Aleatoria"), [".playlist2mp3.json", "Aleatoria.m3u", "Artist - Alpha.mp3", "Artist - Gamma.mp3"]);
   });
 });
