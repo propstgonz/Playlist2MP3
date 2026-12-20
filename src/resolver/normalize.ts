@@ -46,14 +46,15 @@ export function stripNoise(normalized: string): string {
   return result.replace(/\s+/g, " ").trim();
 }
 
-export function coreTitle(raw: string, cutDashSuffix: boolean): string {
-  const parts = raw.replace(/\([^)]*\)|\[[^\]]*\]/g, " ").split(/\s[-–—]\s/);
+export function coreTitle(raw: string, cutDashSuffix: boolean, dropNoise = true): string {
+  const unbracketed = raw.replace(/\([^)]*\)|\[[^\]]*\]/g, " ");
+  const parts = (unbracketed.trim() === "" ? raw.replace(/[()[\]]/g, " ") : unbracketed).split(/\s[-–—]\s/);
   const normalized = (cutDashSuffix ? parts.slice(0, 1) : parts)
     .map((part) => normalizeText(part).replace(REMASTER_PATTERN, " ").replace(FEATURING_PATTERN, " "))
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
-  return stripNoise(normalized) || normalized;
+  return (dropNoise && stripNoise(normalized)) || normalized;
 }
 
 export function normalizeArtist(raw: string): string {
