@@ -1,4 +1,5 @@
 import { withRetry, NonRetryableError } from "../utils/retry.js";
+import { withTimeout } from "../utils/duration.js";
 
 export const EMBED_BASE = "https://open.spotify.com/embed";
 
@@ -38,7 +39,7 @@ export async function fetchEmbedPage<T>(
 ): Promise<EmbedPage<T>> {
   return withRetry(
     async () => {
-      const response = await fetch(url, { headers: BROWSER_HEADERS, signal });
+      const response = await fetch(url, { headers: BROWSER_HEADERS, signal: withTimeout(signal, 30_000) });
 
       if (response.status === 404) {
         throw new NonRetryableError(`Spotify page not found or not public (url: ${url})`);

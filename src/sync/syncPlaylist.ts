@@ -149,6 +149,7 @@ export async function syncPlaylist(
       mode: target.mode,
       complete,
       fileNameTemplate: config.fileName,
+      renames: fetched.source !== "embed",
     });
     for (const action of plan.actions) {
       logger.debug(`plan: ${describeAction(action)}`);

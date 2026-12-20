@@ -1,11 +1,14 @@
 import type { Logger } from "../utils/logger.js";
 import { NonRetryableError } from "../utils/retry.js";
+import { abortableSleep, withTimeout } from "../utils/duration.js";
 import { BROWSER_HEADERS } from "./embedPage.js";
 import { WEB_PLAYER_VERSION, type ClientTokenProvider } from "./clientToken.js";
 import type { PathfinderOperation, QueryHashProvider } from "./queryHash.js";
 
 const PATHFINDER_URL = "https://api-partner.spotify.com/pathfinder/v1/query";
 const MAX_ATTEMPTS = 3;
+const REQUEST_TIMEOUT_MS = 30_000;
+const MAX_RATE_LIMIT_WAIT_SEC = 60;
 
 export interface PathfinderContext {
   readonly getAccessToken: (forceRefresh: boolean, signal?: AbortSignal) => Promise<string>;
@@ -47,7 +50,7 @@ export async function pathfinderQuery(
     const clientToken = await context.clientTokens.getClientToken(signal);
     const hash = context.hashes.get(operation);
     const response = await fetch(buildUrl(operation, variables, hash), {
-      signal,
+      signal: withTimeout(signal, REQUEST_TIMEOUT_MS),
       headers: {
         ...BROWSER_HEADERS,
         Accept: "application/json",
@@ -68,8 +71,14 @@ export async function pathfinderQuery(
       continue;
     }
     if (response.status === 429) {
-      const retryAfter = response.headers.get("retry-after") ?? "?";
-      throw new NonRetryableError(`Spotify is rate limiting this client (retry after ${retryAfter}s)`);
+      const retryAfter = Number(response.headers.get("retry-after"));
+      const waitSec = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 5;
+      if (attempt === MAX_ATTEMPTS || waitSec > MAX_RATE_LIMIT_WAIT_SEC) {
+        throw new NonRetryableError(`Spotify is rate limiting this client (retry after ${waitSec}s)`);
+      }
+      context.logger.debug(`${operation}: rate limited, waiting ${waitSec}s`);
+      await abortableSleep(waitSec * 1000, signal);
+      continue;
     }
     if (!response.ok) {
       throw new Error(`Spotify ${operation} request failed with status ${response.status}`);
@@ -77,8 +86,8 @@ export async function pathfinderQuery(
 
     const payload = (await response.json()) as PathfinderResponse;
     if (isPersistedQueryError(payload)) {
-      const refreshed = attempt < MAX_ATTEMPTS ? await context.hashes.refresh(operation, hash, signal) : undefined;
-      if (refreshed !== undefined) {
+      const refreshed = await context.hashes.refresh(operation, hash, signal);
+      if (refreshed !== undefined && attempt < MAX_ATTEMPTS) {
         context.logger.debug(`${operation}: query hash rotated, retrying with ${refreshed}`);
         continue;
       }

@@ -183,7 +183,6 @@ export class SpotifyClient implements PlaylistSource {
   private readonly random: () => number;
   private accessToken: string | undefined;
   private accessTokenExpiresAtMs = 0;
-  private tokenReference = `${EMBED_BASE}/track/${TOKEN_REFERENCE_TRACK}`;
 
   constructor(options: SpotifyClientOptions = {}) {
     this.logger = options.logger ?? rootLogger.child("spotify");
@@ -203,7 +202,7 @@ export class SpotifyClient implements PlaylistSource {
     if (!forceRefresh && this.accessToken !== undefined && Date.now() < this.accessTokenExpiresAtMs) {
       return this.accessToken;
     }
-    const page = await fetchEmbedPage<unknown>(this.tokenReference, signal);
+    const page = await fetchEmbedPage<unknown>(`${EMBED_BASE}/track/${TOKEN_REFERENCE_TRACK}`, signal);
     if (!page.session?.accessToken) {
       throw new Error("Spotify did not provide an anonymous access token");
     }
@@ -260,9 +259,7 @@ export class SpotifyClient implements PlaylistSource {
   }
 
   async getPlaylist(playlistId: string, signal?: AbortSignal): Promise<PlaylistFetchResult> {
-    const reference = `${EMBED_BASE}/playlist/${playlistId}`;
-    const page = await fetchEmbedPage<EmbedPlaylistEntity>(reference, signal);
-    this.tokenReference = reference;
+    const page = await fetchEmbedPage<EmbedPlaylistEntity>(`${EMBED_BASE}/playlist/${playlistId}`, signal);
     this.rememberSession(page.session);
     const coverUrl =
       largestImage(page.entity.visualIdentity?.image, (i) => i.maxWidth ?? 0, (i) => i.url) ??

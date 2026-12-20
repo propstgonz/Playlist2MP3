@@ -1,3 +1,4 @@
+import { withTimeout } from "../utils/duration.js";
 import { BROWSER_HEADERS } from "./embedPage.js";
 
 export type PathfinderOperation = "fetchPlaylist" | "searchPlaylists";
@@ -42,7 +43,7 @@ export function lazyChunkUrls(source: string, scriptUrl: string, hint: string): 
 
 async function fetchText(url: string, signal?: AbortSignal): Promise<string | undefined> {
   try {
-    const response = await fetch(url, { headers: BROWSER_HEADERS, signal });
+    const response = await fetch(url, { headers: BROWSER_HEADERS, signal: withTimeout(signal, 30_000) });
     return response.ok ? await response.text() : undefined;
   } catch (error) {
     if (signal?.aborted) {
