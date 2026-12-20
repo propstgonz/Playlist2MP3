@@ -44,7 +44,7 @@ export const T = {
     external: "El archivo de configuración ha cambiado desde fuera de esta página.",
     held: (names) => `Hay borrados en espera en ${names}. No se borra nada hasta tener la lista completa y actual de Spotify.`,
   },
-  startSettings: { musicDir: "carpeta de música", "web.port": "puerto de esta página", "web.lan": "acceso desde la red" },
+  startSettings: { musicDir: "carpeta de música", "web.enabled": "mostrar esta página", "web.port": "puerto de esta página", "web.lan": "acceso desde la red" },
   steps: {
     title: "Primeros pasos",
     intro: "Playlist2MP3 mantiene en tu ordenador una carpeta de MP3 por cada playlist de Spotify. Solo necesitas tres pasos.",

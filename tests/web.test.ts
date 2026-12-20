@@ -189,6 +189,8 @@ test("saving writes, applies and announces the new version", async () => {
     await reader.until((events) => events.some((event) => event.type === "config" && event.etag === "v2"));
     web.fakes.applyError = new Error("busy");
     assert.equal((await web.call("PUT", "/api/config", { body: { config, etag: "v2" } })).status, 200);
+    const off = await web.call("PUT", "/api/config", { body: { config: { web: { enabled: false } }, etag: "v3" } });
+    assert.deepEqual(off.json["needsStart"], ["web.enabled"]);
   });
 });
 
