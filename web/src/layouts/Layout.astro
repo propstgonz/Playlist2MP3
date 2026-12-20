@@ -1,0 +1,72 @@
+---
+import "../styles/global.css";
+import icon from "../assets/icon.svg";
+import Banners from "../components/Banners.astro";
+import { T } from "../texts.js";
+
+interface Props {
+  title: string;
+  page: "actividad" | "playlists" | "ajustes" | "acceso";
+}
+
+const { title, page } = Astro.props;
+const { auth, state } = Astro.locals.panel;
+const links = [
+  { key: "actividad", href: "/", label: T.nav.actividad },
+  { key: "playlists", href: "/playlists", label: T.nav.playlists },
+  { key: "ajustes", href: "/ajustes", label: T.nav.ajustes },
+] as const;
+const showNav = page !== "acceso";
+---
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <title>{`${title} - ${T.appName}`}</title>
+    <link rel="icon" href={icon.src} type="image/svg+xml" />
+  </head>
+  <body data-page={page} data-etag={state?.etag}>
+    <a class="skip" href="#main">{T.skip}</a>
+    <header class="top">
+      <div class="top-inner">
+        <a class="brand" href="/"><img src={icon.src} alt="" width="28" height="28" /><span>{T.appName}</span></a>
+        {showNav && (
+          <nav aria-label={T.nav.label}>
+            <ul>
+              {links.map((link) => (
+                <li><a href={link.href} aria-current={link.key === page ? "page" : undefined}>{link.label}</a></li>
+              ))}
+            </ul>
+          </nav>
+        )}
+        <p class="conn" id="conn" role="status" hidden>{T.offline}</p>
+        {auth.required && auth.signedIn && (
+          <button type="button" class="btn ghost small" data-action="sign-out">{T.nav.signOut}</button>
+        )}
+      </div>
+    </header>
+    {showNav && (
+      <section class="banners" aria-label={T.banners.title} aria-live="polite" data-live="/partials/avisos"><Banners /></section>
+    )}
+    <p class="flash" id="flash" role="status" aria-live="polite"></p>
+    <main id="main" tabindex="-1">
+      <slot />
+    </main>
+    <dialog id="dlg-removals" class="dialog wide" aria-labelledby="dlg-removals-title">
+      <form method="dialog">
+        <h2 id="dlg-removals-title">{T.dialogs.removalsTitle}</h2>
+        <div class="dialog-body" id="dlg-removals-body"></div>
+        <div class="actions">
+          <button type="submit" value="cancel" class="btn" autofocus>{T.cancel}</button>
+          <button type="submit" value="ok" class="btn danger">{T.dialogs.removalsConfirm}</button>
+        </div>
+      </form>
+    </dialog>
+    <script>
+      import "../scripts/app.ts";
+    </script>
+  </body>
+</html>

@@ -1,0 +1,56 @@
+---
+import { T, reason } from "../texts.js";
+import { canonicalUrl, coverPath, defaultMode, getPath, playlistsOf, text } from "../lib/config.js";
+import Time from "./Time.astro";
+import Cover from "./Cover.astro";
+
+const state = Astro.locals.panel.state;
+const P = T.playlists;
+const entries = playlistsOf(state?.config);
+const fallbackMode = defaultMode(state?.config, state?.defaults);
+const statuses = state?.status.playlists ?? [];
+const randomOn = getPath(state?.config, "random.enabled") === true;
+const randomName = text(getPath(state?.config, "random.name")) ?? text(getPath(state?.defaults, "random.name")) ?? "";
+const modeLabel = (mode: string): string => (mode === "incremental" ? T.modes.incremental : T.modes.mirror);
+---
+{entries.length === 0 ? (
+  <p class="empty muted">{P.empty}</p>
+) : (
+  <ul class="playlist-list">
+    {entries.map((entry) => {
+      const status = statuses.find((item) => item.name === entry.name) ?? statuses.find((item) => item.playlistId === entry.playlistId);
+      const mode = entry.mode ?? fallbackMode;
+      const key = `${entry.playlistId ?? "x"}-${entry.index}`;
+      return (
+        <li class={entry.enabled ? "playlist-row" : "playlist-row paused"}>
+          <Cover src={coverPath(entry.playlistId)} />
+          <div class="row-main">
+            <h3>
+              <span class="row-name">{entry.name}</span>
+              {!entry.enabled && <span class="tag">{P.paused}</span>}
+              {entry.enabled && status?.syncing === true && <span class="tag accent">{P.syncing}</span>}
+            </h3>
+            <p class="muted small">
+              {status?.total === undefined ? P.songsUnknown : P.songs(status.total)}
+              {status?.unavailable !== undefined && status.unavailable > 0 && <> · {P.unavailable(status.unavailable)}</>}
+              {" · "}{modeLabel(mode)}
+              {" · "}{status?.checkedAt !== undefined ? <>{P.checked("")}<Time ms={status.checkedAt} /></> : P.neverChecked}
+            </p>
+            {status?.error !== undefined && <p class="error-text small">{reason(status.error)}</p>}
+          </div>
+          <div class="row-actions" data-index={entry.index} data-name={entry.name} data-id={entry.playlistId} data-mode={mode} data-enabled={String(entry.enabled)}>
+            <button type="button" class="btn small" id={`pause-${key}`} data-action="toggle-pause" aria-label={`${entry.enabled ? P.pause : P.resume}: ${entry.name}`}>{entry.enabled ? P.pause : P.resume}</button>
+            <button type="button" class="btn small" id={`edit-${key}`} data-action="edit" aria-label={`${P.edit}: ${entry.name}`}>{P.edit}</button>
+            <button type="button" class="btn small danger-text" id={`remove-${key}`} data-action="remove" aria-label={`${P.remove}: ${entry.name}`}>{P.remove}</button>
+            {entry.playlistId !== undefined && (
+              <a class="btn small ghost" href={canonicalUrl(entry.playlistId)} target="_blank" rel="noopener noreferrer" aria-label={`${P.open}: ${entry.name}`}>{P.open}</a>
+            )}
+          </div>
+        </li>
+      );
+    })}
+  </ul>
+)}
+{randomOn && (
+  <p class="muted small random-note"><strong>{P.random}.</strong> {P.randomText(randomName)}</p>
+)}

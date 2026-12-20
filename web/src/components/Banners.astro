@@ -1,0 +1,27 @@
+---
+import { T, reason } from "../texts.js";
+
+const state = Astro.locals.panel.state;
+const status = state?.status;
+const held = status?.playlists.filter((item) => item.removalsHeld).map((item) => item.name) ?? [];
+const pending = state?.needsStart.map((key) => T.startSettings[key] ?? key) ?? [];
+---
+{status?.configError !== undefined && (
+  <div class="banner bad">
+    <p>{T.banners.configError}</p>
+    <p class="banner-detail">{reason(status.configError)}</p>
+  </div>
+)}
+{status?.phase === "no-music-folder" && <div class="banner warn"><p>{T.banners.noMusic}</p></div>}
+{status?.dryRun === true && (
+  <div class="banner info">
+    <p>{T.banners.dryRun}</p>
+    <button type="button" class="btn small" id="dry-run-off" data-action="dry-run-off">{T.banners.dryRunOff}</button>
+  </div>
+)}
+{held.length > 0 && <div class="banner warn"><p>{T.banners.held(held.join(", "))}</p></div>}
+{pending.length > 0 && (
+  <div class="banner info">
+    <p>{T.banners.needsStart} {pending.join(", ")}.</p>
+  </div>
+)}

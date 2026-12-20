@@ -1,0 +1,126 @@
+---
+import { T } from "../texts.js";
+import { getPath, isObject, text } from "../lib/config.js";
+import { UNITS, humanDuration, splitDuration } from "../lib/format.js";
+import ModeChoice from "./ModeChoice.astro";
+
+export type FieldKind = "text" | "number" | "bool" | "select" | "mode" | "duration" | "duration-off" | "timezone";
+
+interface Props {
+  path: string;
+  kind: FieldKind;
+  choices?: readonly string[];
+}
+
+const { path, kind, choices = [] } = Astro.props;
+const state = Astro.locals.panel.state;
+const S = T.settings;
+const info = S.fields[path] ?? { label: path, help: "" };
+const id = `f-${path.replace(/\./g, "-")}`;
+const START = ["musicDir", "web.enabled", "web.port", "web.lan"];
+
+const inherited = path === "random.mode" ? getPath(state?.config, "defaults.mode") : undefined;
+const fallback = inherited ?? getPath(state?.defaults, path);
+const current = getPath(state?.config, path) ?? fallback;
+const asText = current === undefined || current === null ? "" : String(current);
+const limitRaw = getPath(state?.options, "limits");
+const limit = isObject(limitRaw) && isObject(limitRaw[path]) ? limitRaw[path] : undefined;
+const min = limit?.["min"];
+const max = limit?.["max"];
+
+const optionLabel = (value: string): string => S.options[path]?.[value] ?? value;
+function show(value: unknown): string {
+  if (typeof value === "boolean") {
+    return value ? S.on : S.off;
+  }
+  const raw = value === undefined || value === null ? "" : String(value);
+  if (kind === "duration" || kind === "duration-off") {
+    return raw === "off" ? S.off : humanDuration(raw);
+  }
+  if (kind === "mode") {
+    return raw === "incremental" ? T.modes.incremental : T.modes.mirror;
+  }
+  return optionLabel(raw);
+}
+
+const hints: string[] = [];
+if (fallback !== undefined && fallback !== "") {
+  hints.push(`${S.default}: ${show(fallback)}`);
+} else if (kind === "text" || kind === "timezone") {
+  hints.push(`${S.default}: ${S.defaultNone}`);
+}
+if (typeof min === "number" && typeof max === "number") {
+  hints.push(S.between(String(min), String(max)));
+} else if (typeof min === "string" && typeof max === "string") {
+  hints.push(S.between(humanDuration(min), humanDuration(max)));
+}
+
+const needsStart = START.includes(path);
+const pending = state?.needsStart.some((key) => key === path) === true;
+const applied = state?.applied;
+const appliedValue =
+  path === "web.enabled" ? true : path === "musicDir" ? applied?.musicDir : path === "web.port" ? applied?.port : path === "web.lan" ? applied?.lan : undefined;
+
+const off = kind === "duration-off" && asText.toLowerCase() === "off";
+const duration = splitDuration(off ? text(fallback) ?? "" : asText);
+const zones = kind === "timezone" ? Intl.supportedValuesOf("timeZone") : [];
+if (kind === "timezone" && asText !== "" && !zones.includes(asText)) {
+  zones.unshift(asText);
+}
+const describedBy = `${id}-help ${id}-err`;
+---
+<div class={pending ? "field pending" : "field"} data-path={path} data-kind={kind}>
+  {kind === "bool" ? (
+    <label class="switch" for={id}>
+      <input type="checkbox" role="switch" id={id} checked={current === true} aria-describedby={describedBy} />
+      <span class="switch-label">{info.label}</span>
+    </label>
+  ) : kind === "mode" ? null : (
+    <label class="field-label" for={id}>{info.label}</label>
+  )}
+
+  {kind === "text" && (
+    <input type="text" id={id} value={asText} autocomplete="off" spellcheck="false" placeholder={info.placeholder} aria-describedby={describedBy} />
+  )}
+  {kind === "number" && (
+    <div class="inline">
+      <input type="number" id={id} value={asText} inputmode="numeric" step="1" min={typeof min === "number" ? min : undefined} max={typeof max === "number" ? max : undefined} required aria-describedby={describedBy} />
+      {info.unit !== undefined && <span class="muted">{info.unit}</span>}
+    </div>
+  )}
+  {kind === "select" && (
+    <select id={id} aria-describedby={describedBy}>
+      {choices.map((choice) => <option value={choice} selected={choice === asText}>{optionLabel(choice)}</option>)}
+    </select>
+  )}
+  {kind === "timezone" && (
+    <select id={id} aria-describedby={describedBy}>
+      <option value="" selected={asText === ""}>{S.tzDefault}</option>
+      <optgroup label={S.tzOthers}>
+        {zones.map((zone) => <option value={zone} selected={zone === asText}>{zone}</option>)}
+      </optgroup>
+    </select>
+  )}
+  {kind === "mode" && <ModeChoice name={id} checked={asText} legend={info.label} />}
+  {(kind === "duration" || kind === "duration-off") && (
+    <div class="duration">
+      {kind === "duration-off" && (
+        <label class="switch" for={`${id}-on`}>
+          <input type="checkbox" role="switch" id={`${id}-on`} data-role="on" checked={!off} />
+          <span class="switch-label">{S.watchOn}</span>
+        </label>
+      )}
+      <div class="inline">
+        <input type="number" id={id} data-role="amount" value={duration.amount} inputmode="numeric" min="1" step="1" required disabled={off} aria-describedby={describedBy} />
+        <select data-role="unit" aria-label={`${info.label}: ${S.unitLabel}`} disabled={off}>
+          {UNITS.map((unit) => <option value={unit} selected={unit === duration.unit}>{S.units[unit]}</option>)}
+        </select>
+      </div>
+    </div>
+  )}
+
+  <p class="help" id={`${id}-help`}>{info.help}{hints.length > 0 && <span class="hint"> {hints.join(". ")}.</span>}</p>
+  {needsStart && !pending && <p class="note">{S.needsStart}</p>}
+  {pending && <p class="note warn">{S.pending(appliedValue === undefined ? undefined : show(appliedValue))}</p>}
+  <p class="field-error" id={`${id}-err`} role="alert"></p>
+</div>

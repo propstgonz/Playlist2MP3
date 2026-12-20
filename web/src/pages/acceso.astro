@@ -1,0 +1,40 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { T } from "../texts.js";
+
+const { auth } = Astro.locals.panel;
+if (!auth.required || auth.signedIn) {
+  return Astro.redirect("/");
+}
+const A = T.auth;
+const setup = !auth.passwordSet;
+---
+<Layout title={A.title} page="acceso">
+  <section class="card narrow" aria-labelledby="auth-title">
+    <h1 id="auth-title">{setup ? A.setupTitle : A.loginTitle}</h1>
+    <p class="muted">{setup ? A.setupText : A.loginText}</p>
+    <form id="auth-form" data-mode={setup ? "setup" : "login"} class="stack" novalidate>
+      {setup && (
+        <div class="field">
+          <label class="field-label" for="auth-code">{A.code}</label>
+          <input id="auth-code" type="text" autocomplete="one-time-code" spellcheck="false" required />
+        </div>
+      )}
+      <div class="field">
+        <label class="field-label" for="auth-password">{A.password}</label>
+        <input id="auth-password" type="password" autocomplete={setup ? "new-password" : "current-password"} minlength={setup ? 8 : undefined} maxlength="256" required aria-describedby={setup ? "auth-password-help" : undefined} />
+        {setup && <p class="help" id="auth-password-help">{A.passwordHelp}</p>}
+      </div>
+      {setup && (
+        <div class="field">
+          <label class="field-label" for="auth-repeat">{A.repeat}</label>
+          <input id="auth-repeat" type="password" autocomplete="new-password" required />
+        </div>
+      )}
+      <p class="field-error" id="auth-error" role="alert"></p>
+      <div class="actions start">
+        <button type="submit" class="btn primary" id="auth-submit">{setup ? A.create : A.login}</button>
+      </div>
+    </form>
+  </section>
+</Layout>
