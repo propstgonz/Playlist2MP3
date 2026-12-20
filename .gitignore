@@ -9,3 +9,5 @@ config/*.playlist2mp3-tmp
 docker-compose.override.yml
 .env.bak*
 config/secrets.json.corrupt-*
+web/dist/
+web/.astro/

@@ -32,6 +32,8 @@
     "test": "node --import tsx --test \"tests/*.test.ts\""
   },
   "dependencies": {
+    "@astrojs/node": "^11.2.1",
+    "astro": "^7.5.2",
     "node-id3": "^0.2.6"
   },
   "devDependencies": {
