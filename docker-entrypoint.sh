@@ -14,6 +14,9 @@ if [ "$uid" = 0 ]; then
     chown "$uid:$gid" /music 2>/dev/null || true
   fi
 fi
+if [ "$gid" = 0 ]; then
+  gid=$uid
+fi
 
 mkdir -p "$HOME" "$XDG_CACHE_HOME" /config
 for dir in /tmp/playlist2mp3 /opt/yt-dlp; do
@@ -24,12 +27,20 @@ done
 chown "$uid:$gid" "$HOME" "$XDG_CACHE_HOME"
 
 config_gid=$(stat -c %g /config)
-if [ "$(stat -c %u /config)" != "$uid" ]; then
-  chmod g+rwxs /config 2>/dev/null || true
-fi
-if [ -f /config/config.json ] && [ "$(stat -c %u /config/config.json)" != "$uid" ]; then
-  chgrp "$config_gid" /config/config.json 2>/dev/null || true
-  chmod g+rw /config/config.json 2>/dev/null || true
+if [ "$config_gid" = 0 ]; then
+  chown "$uid:$gid" /config 2>/dev/null || true
+  if [ -f /config/config.json ]; then
+    chown "$uid:$gid" /config/config.json 2>/dev/null || true
+  fi
+  config_gid=$gid
+else
+  if [ "$(stat -c %u /config)" != "$uid" ]; then
+    chmod g+rwxs /config 2>/dev/null || true
+  fi
+  if [ -f /config/config.json ] && [ "$(stat -c %u /config/config.json)" != "$uid" ]; then
+    chgrp "$config_gid" /config/config.json 2>/dev/null || true
+    chmod g+rw /config/config.json 2>/dev/null || true
+  fi
 fi
 if [ -f /config/secrets.json ]; then
   chown "$uid:$gid" /config/secrets.json 2>/dev/null || true
