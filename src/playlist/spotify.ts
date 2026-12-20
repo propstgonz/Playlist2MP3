@@ -37,6 +37,8 @@ interface EmbedPlaylistTrackItem {
 
 interface EmbedPlaylistEntity {
   readonly trackList: readonly EmbedPlaylistTrackItem[];
+  readonly coverArt?: { readonly sources?: readonly PartnerImageSource[] } | null;
+  readonly visualIdentity?: { readonly image?: readonly EmbedImage[] } | null;
 }
 
 interface EmbedTrackEntity {
@@ -88,6 +90,7 @@ export interface RandomPlaylist {
 
 export interface PlaylistFetchResult extends SpotifyPlaylist {
   readonly source: "full" | "embed";
+  readonly coverUrl?: string | undefined;
 }
 
 export interface PlaylistSource {
@@ -261,7 +264,10 @@ export class SpotifyClient implements PlaylistSource {
     const page = await fetchEmbedPage<EmbedPlaylistEntity>(reference, signal);
     this.tokenReference = reference;
     this.rememberSession(page.session);
-    const embed: PlaylistFetchResult = { ...mapEmbedTracks(page.entity), source: "embed" };
+    const coverUrl =
+      largestImage(page.entity.visualIdentity?.image, (i) => i.maxWidth ?? 0, (i) => i.url) ??
+      largestImage(page.entity.coverArt?.sources, (s) => s.width ?? 0, (s) => s.url);
+    const embed: PlaylistFetchResult = { ...mapEmbedTracks(page.entity), source: "embed", coverUrl };
 
     if (!page.session?.accessToken) {
       this.logger.warn("Spotify exposed no session token; using the embed list (max 100 tracks)");
@@ -275,7 +281,7 @@ export class SpotifyClient implements PlaylistSource {
         );
         return embed;
       }
-      return { ...full, source: "full" };
+      return { ...full, source: "full", coverUrl };
     } catch (error) {
       if (signal?.aborted) {
         throw error;

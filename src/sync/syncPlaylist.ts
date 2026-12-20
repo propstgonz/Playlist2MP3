@@ -4,11 +4,13 @@ import type { AppConfig, PlaylistSummary, SpotifyTrack, SyncMode } from "../type
 import { errorMessage, type Logger } from "../utils/logger.js";
 import { runWithSemaphore, type Semaphore } from "../utils/concurrency.js";
 import { fileInDir, playlistDir, sanitizeSegment } from "../filesystem/paths.js";
-import { listMp3Files, removeIfExists, renameNoOverwrite, writeIfChanged } from "../filesystem/files.js";
+import { fileExists, listMp3Files, removeIfExists, renameNoOverwrite, writeFileAtomic, writeIfChanged } from "../filesystem/files.js";
 import { loadManifest, manifestPath, serializeManifest } from "../filesystem/manifest.js";
 import { runTrackPipeline, type PipelineOps } from "../downloader/pipeline.js";
 import type { PlaylistSource } from "../playlist/spotify.js";
 import { buildM3u, buildPlan, type PlanAction } from "./plan.js";
+
+export const COVER_FILE = "cover.jpg";
 
 export interface SyncTarget {
   readonly name: string;
@@ -55,6 +57,40 @@ async function directoryExists(path: string): Promise<boolean> {
   }
 }
 
+async function syncCover(
+  dir: string,
+  url: string | undefined,
+  owned: string | undefined,
+  dryRun: boolean,
+  ops: PipelineOps,
+  logger: Logger,
+): Promise<string | undefined> {
+  if (url === undefined) {
+    return owned;
+  }
+  const path = join(dir, COVER_FILE);
+  const exists = await fileExists(path);
+  if (exists && (owned === undefined || owned === url)) {
+    return owned;
+  }
+  if (dryRun) {
+    logger.info(`[dry run] would save the playlist cover to ${COVER_FILE}`);
+    return owned;
+  }
+  const image = await ops.fetchImage(url, logger);
+  if (image === undefined) {
+    return owned;
+  }
+  try {
+    await writeFileAtomic(path, image);
+  } catch (error) {
+    logger.warn(`Could not save the playlist cover: ${errorMessage(error)}`);
+    return owned;
+  }
+  logger.info(`Playlist cover saved to ${COVER_FILE}`);
+  return url;
+}
+
 function emptySummary(name: string, error: string): PlaylistSummary {
   return { name, total: 0, unavailable: 0, downloaded: 0, renamed: 0, removed: 0, unchanged: 0, failed: 0, error };
 }
@@ -89,7 +125,7 @@ export async function syncPlaylist(
 
     const loaded = exists
       ? await loadManifest(dir, !dryRun)
-      : { tracks: new Map<string, string>(), album: undefined, status: "missing" as const };
+      : { tracks: new Map<string, string>(), album: undefined, cover: undefined, status: "missing" as const };
     if (loaded.status === "corrupt") {
       logger.warn(
         dryRun
@@ -130,6 +166,7 @@ export async function syncPlaylist(
       logger.info(
         `[dry run] ${downloads.length} to download, ${renames.length} to rename, ${removals.length} to remove, ${unchanged} unchanged (${adopted} adopted), ${retags} to set album "${target.name}"`,
       );
+      await syncCover(dir, fetched.coverUrl, loaded.cover, true, deps.ops, logger);
       return {
         name: target.name,
         total: tracks.length,
@@ -145,9 +182,12 @@ export async function syncPlaylist(
 
     const manifest = new Map(plan.manifest);
     let albumMarker = loaded.album;
+    let coverMarker = loaded.cover;
     let saving: Promise<unknown> = Promise.resolve();
     const persist = (): Promise<unknown> => {
-      saving = saving.then(() => writeIfChanged(manifestPath(dir), serializeManifest(manifest, albumMarker)));
+      saving = saving.then(() =>
+        writeIfChanged(manifestPath(dir), serializeManifest(manifest, { album: albumMarker, cover: coverMarker })),
+      );
       return saving;
     };
 
@@ -221,6 +261,8 @@ export async function syncPlaylist(
     await saving;
 
     await writeIfChanged(join(dir, `${sanitizeSegment(target.name)}.m3u`), buildM3u(tracks, manifest));
+    coverMarker = await syncCover(dir, fetched.coverUrl, coverMarker, false, deps.ops, logger);
+    await persist();
 
     logger.info(
       `Done: ${downloaded} downloaded, ${renamed} renamed, ${removals.length} removed, ${unchanged} unchanged, ${failed} failed`,

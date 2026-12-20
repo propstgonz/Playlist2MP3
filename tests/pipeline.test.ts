@@ -26,6 +26,7 @@ function ops(overrides: Partial<PipelineOps> = {}): PipelineOps {
     },
     tag: async () => undefined,
     setAlbum: async () => undefined,
+    fetchImage: async () => undefined,
     commit: commitFile,
     ...overrides,
   };

@@ -14,16 +14,16 @@ export class TaggingError extends Error {
   }
 }
 
-async function fetchCover(url: string, logger: Logger): Promise<Buffer | undefined> {
+export async function fetchCover(url: string, logger: Logger): Promise<Buffer | undefined> {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(COVER_TIMEOUT_MS) });
     if (!response.ok) {
-      logger.warn(`Cover art download failed with status ${response.status}; saving without cover`);
+      logger.warn(`Cover art download failed with status ${response.status}`);
       return undefined;
     }
     return Buffer.from(await response.arrayBuffer());
   } catch (error) {
-    logger.warn(`Cover art download failed (${errorMessage(error)}); saving without cover`);
+    logger.warn(`Cover art download failed (${errorMessage(error)})`);
     return undefined;
   }
 }
