@@ -55,7 +55,7 @@ That is the only setting in `.env`. Inside the container that folder is always c
    - `name` — the name of the folder where its MP3s go.
 3. Save and close.
 
-**Tip:** for your very first run, set `"dryRun": true`. The program then only *tells you* in the log what it would download, rename or delete, without touching anything. When it looks right, set it back to `false`.
+**Tip:** for your very first run, set `"dryRun": true`. The program then only *tells you* in the log what it would download, rename or delete, without touching anything. When it looks right, set it back to `false` and run `docker compose restart`.
 
 ## Step 5 — Start it
 
@@ -71,12 +71,15 @@ The first time takes a few minutes. Then it starts right away: it reads your pla
 docker compose logs -f
 ```
 
-Open the folder you set as `MUSIC_HOST_DIR`: you'll see one subfolder per playlist, with the MP3s and a `.m3u` file that opens the playlist in Spotify's order in any music player.
+Open the folder you set as `MUSIC_HOST_DIR`: you'll see one subfolder per playlist, with the MP3s, the playlist cover and a `.m3u` file that opens the playlist in Spotify's order in any music player.
+
+The first download takes a while: about 4 minutes for 20 songs with the default settings. When the log says `Next full check in ... min, watching for playlist changes every 30 s`, everything is in place. To see it work, add a song to the playlist on Spotify: within about 30 seconds the log says `The playlist changed on Spotify, synchronizing it now`.
 
 ## Everyday use
 
 - **Add or remove a playlist:** edit `config/config.json`. There's no need to restart: the file is read again at the start of every full check. If you made a mistake in the file, the log tells you exactly where, and the previous settings keep working.
 - **Apply a change right now** instead of waiting for the next full check: `docker compose restart`
+- **Update to a new version:** get the new files (`git pull`, or download the ZIP again and keep your `.env` and `config/config.json`), then run `docker compose up -d --build`.
 - **Stop it:** `docker compose down` — **start it again:** `docker compose up -d`
 - **See what it's doing in detail:** set `"logLevel": "debug"`. For every song you'll see which YouTube results were considered, their score, and why each one was accepted or rejected.
 
@@ -105,7 +108,7 @@ Everything is optional except `playlists`. Values shown are the defaults.
 | Option | What it does |
 |---|---|
 | `watchInterval` | How often it asks Spotify whether a playlist changed (`10s` to `20d`, or `off`). It is one tiny request per playlist; only a playlist that changed is synchronized, right away. |
-| `syncInterval` | How often it does a full check of everything, changed or not: `30m`, `6h`, `1d`... (between `1m` and `20d`). This is also when songs that could not be downloaded are retried and `config.json` is read again. |
+| `syncInterval` | How often it does a full check of everything, changed or not: `30m`, `6h`, `1d`... (between `1m` and `20d`). This is also when `config.json` is read again. |
 | `concurrency` | How many songs are downloaded at the same time, across all playlists (1–16). |
 | `logLevel` | `debug` shows every detail; `info`, `warn`, `error` show less. |
 | `timezone` | Time zone for the log timestamps, e.g. `Europe/Madrid`. Default: UTC. |
@@ -113,10 +116,10 @@ Everything is optional except `playlists`. Values shown are the defaults.
 | `defaults.mode` | `mirror`: exact copy — adds new songs **and deletes** the ones no longer in the playlist (or no longer playable on Spotify). `incremental`: only adds, never deletes. |
 | `defaults.fileName` | File name pattern. Placeholders: `{artists}`, `{artist}` (first one), `{title}`, `{album}`, `{year}`. Must contain `{title}`. Changing it renames existing files, it doesn't download them again. |
 | `audio.quality` | `best` (VBR V0, the highest MP3 quality) or a fixed bitrate: `320k`, `256k`, `192k`, `160k`, `128k`, `96k`, `64k`. |
-| `matching.strict` | `true`: if no faithful version is found, the song is skipped and the log explains why (it's retried on the next check). `false`: the closest result is downloaded anyway and flagged as a doubtful match. |
+| `matching.strict` | `true`: if no faithful version is found, the song is skipped and the log explains why (it's retried on the next full check, or when the playlist changes). `false`: the closest result is downloaded anyway and flagged as a doubtful match. |
 | `matching.durationToleranceSec` | Maximum difference in seconds from the Spotify duration (1–60). |
 | `matching.youtubeFallback` | Also search regular YouTube when YouTube Music has no faithful match. |
-| `random.enabled` | Every check, pick a random public Spotify playlist and save it in its own folder. |
+| `random.enabled` | Every full check, pick a random public Spotify playlist and save it in its own folder. |
 | `random.name` | Folder name for the random playlist. |
 | `random.maxTracks` | Maximum songs taken from each random playlist (1–1000). |
 | `random.mode` | `mirror` replaces the folder with each new random playlist; `incremental` keeps adding to it. |
@@ -124,8 +127,8 @@ Everything is optional except `playlists`. Values shown are the defaults.
 
 ## Good to know
 
-- **Your own files are safe.** In each playlist folder there's a hidden index file (`.playlist2mp3.json`) listing the MP3s the program downloaded. Only those can ever be deleted; an MP3 you put there yourself, or any non-MP3 file, is never touched. Don't delete the index file unless you want the program to forget which files it owns.
-- **Upgrading from an older version:** the first time it runs on an existing folder, MP3s whose name matches a song in the playlist are adopted into the index instead of being downloaded again.
+- **Your own files are safe.** In each playlist folder there's a hidden index file (`.playlist2mp3.json`) listing the MP3s the program manages: the ones it downloaded, plus the ones already there whose name matched a song in the playlist. Only those can ever be renamed, retagged or deleted; any other MP3, or any non-MP3 file, is never touched. Don't delete the index file unless you want the program to forget which files it owns.
+- **Upgrading from an older version:** the first time it runs on an existing folder, MP3s whose name matches a song in the playlist are adopted into the index instead of being downloaded again. From then on they are treated like the rest: in `mirror` mode they are deleted if the song leaves the playlist.
 - **Each playlist is one album in your music player.** Every MP3 is tagged with the playlist name as album, "Various Artists" as album artist and its Spotify position as track number, which is updated when you reorder the playlist (only the moved songs are retagged, nothing is downloaded again). The song's real Spotify album is kept in a `SPOTIFY_ALBUM` tag. MP3s already in the folder are retagged once.
 - **Playlist cover.** The Spotify playlist image is saved next to the m3u as `<playlist name>.jpg`. Jellyfin uses that file as the album image even when the folder holds a `Folder.jpg` made by Windows. It is updated when you change the cover on Spotify. A `<playlist name>.jpg` you put there yourself is never replaced.
 - **Jellyfin.** After upgrading, run *Scan Media Library* once; if an album still shows an old name, artist or image, use *Refresh metadata* with *Replace all metadata* and *Replace existing images* on it. MP3s that are not in the folder index (ones you added yourself) keep their own tags.
