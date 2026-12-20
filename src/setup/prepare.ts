@@ -59,6 +59,14 @@ async function askMusicDir(io: SetupIo): Promise<string> {
   }
 }
 
+function assertFolder(folder: string, origin: string): void {
+  try {
+    hostFolder(folder);
+  } catch (error) {
+    throw error instanceof SetupError ? new SetupError(`${error.message}\nCorrígelo en ${origin}.`) : error;
+  }
+}
+
 function validate(raw: JsonObject): AppConfig {
   try {
     return parseConfig(raw);
@@ -139,11 +147,16 @@ export async function prepare(projectDir: string, io: SetupIo): Promise<AppConfi
 
   const envText = await readTextIfExists(join(projectDir, ".env"));
   const env = envText === undefined ? undefined : parseEnvFile(envText);
+  if (env?.rest !== undefined && /^\s*(?:export\s+)?COMPOSE_FILE\s*[=:]/m.test(env.rest)) {
+    throw new SetupError(
+      `Tu .env define COMPOSE_FILE, y con eso Docker no leería ${OVERRIDE_FILE}. Quita esa línea de .env y vuelve a intentarlo.`,
+    );
+  }
   const migrated = usable === undefined && env?.folder !== undefined ? envFolder(env.folder) : "";
   const fromEnv = migrated === "" || isExampleFolder(migrated) ? undefined : migrated;
 
   const musicDir = usable ?? fromEnv ?? (await askMusicDir(io));
-  hostFolder(musicDir);
+  assertFolder(musicDir, fromEnv === musicDir ? "MUSIC_HOST_DIR, en el archivo .env" : '"musicDir", en config/config.json');
   const raw: JsonObject = Object.assign({ musicDir }, stored.exists ? {} : { playlists: [] }, stored.raw, { musicDir });
   const config = validate(raw);
   const created = [OVERRIDE_FILE, "config", "config/config.json"];

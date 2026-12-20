@@ -24,7 +24,7 @@ esac
 docker run --rm $TTY -v "$DIR:/project" "$IMAGE" prepare || fail "La preparacion ha fallado. Lee el mensaje de arriba."
 
 docker compose build || fail "No se pudo construir el servicio."
-docker compose up -d || { sleep 3; docker compose up -d; } || fail "No se pudo arrancar el servicio."
+docker compose up -d || { sleep 3; docker compose up -d; } || fail "No se pudo arrancar el servicio. Si arriba dice que el puerto esta ocupado, cambia \"port\" en config/config.json, dentro de \"web\", y vuelve a ejecutar este archivo."
 
 echo "Playlist2MP3 en marcha."
 PORT=$(docker compose port playlist2mp3 8006 2>/dev/null | head -n 1)
