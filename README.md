@@ -89,7 +89,7 @@ By default the page only opens on the same computer (`127.0.0.1`). To open it fr
 
 - The page asks for a **password**. The first time, create it with a one-time code that is printed in the logs: run `docker compose logs` and look for the line "The web has no password yet. Create it with this one-time code". The password needs 8 to 256 characters.
 - The page uses plain **HTTP** inside your local network. Nothing is encrypted, so the password travels in the clear. Use it only on networks you trust, and never expose the port to the internet.
-- **Forgot the password:** delete the `"web"` section of `config/secrets.json` (it now only holds the password hash) and run `docker compose restart`. A new one-time code is printed.
+- **Forgot the password:** delete the `"web"` section of `config/secrets.json` (it only holds the password hash) and run `docker compose restart`. A new one-time code is printed.
 
 ## Everyday use
 
@@ -97,6 +97,15 @@ By default the page only opens on the same computer (`127.0.0.1`). To open it fr
 - **Stop it:** `docker compose down`. **Start it again:** `docker compose up -d`, or run the start file again.
 - **See what it's doing in detail:** set **Detalle del registro** to `Todo el detalle` (`"logLevel": "debug"`). For every song you'll see which YouTube results were considered, their score, and why each one was accepted or rejected.
 - **Update to a new version:** get the new files (`git pull`, or download the ZIP again and keep your `config` folder), then run `start.cmd` or `./start.sh`.
+
+## What changed in this version
+
+- **A settings page** at `http://127.0.0.1:8006`, in Spanish, instead of editing files. It shows what the program is doing while it happens.
+- **Everything lives in `config/config.json`.** There is no `.env` any more; the page edits that file.
+- **Changes apply at once**, without restarting and without cutting a download in progress. Only the music folder, the port and network access need the start file again.
+- **Nothing is deleted by surprise.** Any change that would delete files lists them first and asks for confirmation.
+- **Start files** (`start.cmd`, `start.sh`) replace `docker compose up`: they ask for the music folder the first time and set everything up.
+- No Spotify account is used. Playlists must be public, which can be done without showing them on your profile.
 
 ## Updating from a version that used `.env`
 
