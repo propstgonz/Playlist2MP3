@@ -137,7 +137,7 @@ class WebApp {
 
   private async dispatch(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const host = (request.headers.host ?? "").toLowerCase();
-    if (!(this.lan ? isPrivateNetworkHost(host) : isLocalHost(host, this.publicPort()))) {
+    if (!(this.lan ? isPrivateNetworkHost(host) : isLocalHost(host))) {
       throw new HttpError(403, "bad-request", `Open this page at ${this.publicAddress()}`);
     }
     const target = request.url ?? "";
@@ -149,7 +149,7 @@ class WebApp {
     const reads = request.method === "GET" || request.method === "HEAD";
     const isApi = path.startsWith("/api/");
     if (!this.lan && reads && !isApi && host.startsWith("localhost")) {
-      sendRedirect(response, `${this.publicAddress()}${path}`);
+      sendRedirect(response, `http://127.0.0.1${host.slice("localhost".length)}${path}`);
       return;
     }
     const isPartial = path.startsWith(PARTIALS_PREFIX);

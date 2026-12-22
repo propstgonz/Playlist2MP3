@@ -27,11 +27,10 @@ test("only the local address is accepted as host", async () => {
   await withServer(async (web) => {
     const foreign = [
       "evil.example:8006",
-      "127.0.0.1",
-      "127.0.0.1:9999",
+      "localhost.evil.example:8006",
       "127.0.0.1:8006.evil.example",
+      "127.0.0.2:8006",
       "192.168.1.20:8006",
-      "[::1]:8006",
     ];
     for (const host of foreign) {
       for (const path of ["/", "/api/state", "/_astro/app.B1x2.js", "/covers/x.jpg", "/api/events"]) {
@@ -44,15 +43,15 @@ test("only the local address is accepted as host", async () => {
   });
 });
 
-test("port 80 is accepted without the port in the address", async () => {
-  await withServer(
-    async (web) => {
-      assert.equal((await web.call("GET", "/api/state", { host: "127.0.0.1" })).status, 200);
-      assert.equal((await web.call("GET", "/api/state", { host: "127.0.0.1:8006" })).status, 403);
-      assert.equal((await web.call("POST", "/api/sync", { host: "127.0.0.1" })).status, 202);
-    },
-    { applied: { musicDir: undefined, port: 80, lan: false } },
-  );
+test("the local address works on any port, so an SSH tunnel can use another local port", async () => {
+  await withServer(async (web) => {
+    for (const host of ["127.0.0.1:9000", "127.0.0.1", "[::1]:9000", "localhost:9000"]) {
+      assert.equal((await web.call("GET", "/api/state", { host })).status, 200, host);
+    }
+    assert.equal((await web.call("POST", "/api/sync", { host: "127.0.0.1:9000" })).status, 202);
+    const moved = await web.call("GET", "/ajustes", { host: "localhost:9000" });
+    assert.deepEqual([moved.status, moved.headers.location], [302, "http://127.0.0.1:9000/ajustes"]);
+  });
 });
 
 test("pages opened with localhost move to 127.0.0.1 and keep the path", async () => {

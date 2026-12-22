@@ -70,7 +70,12 @@ async function main(): Promise<void> {
       { host: paths.webHost, port: paths.webPort },
     );
     if (server !== undefined) {
-      rootLogger.info(`Settings page: http://127.0.0.1:${applied?.port ?? server.port}`);
+      const port = applied?.port ?? server.port;
+      rootLogger.info(
+        applied?.lan === true
+          ? `Settings page: open http://<IP of this computer>:${port} from any device of the local network`
+          : `Settings page: http://127.0.0.1:${port} (only on this computer; from another one, use an SSH tunnel or turn on "web": { "lan": true })`,
+      );
     }
     return server;
   }

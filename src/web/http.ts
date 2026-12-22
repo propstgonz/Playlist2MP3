@@ -69,11 +69,8 @@ export function sendError(response: ServerResponse, error: HttpError): void {
   sendJson(response, error.status, body);
 }
 
-export function isLocalHost(host: string, port: number): boolean {
-  const allowed = ["127.0.0.1", "localhost"].flatMap((name) =>
-    port === 80 ? [name, `${name}:80`] : [`${name}:${port}`],
-  );
-  return allowed.includes(host);
+export function isLocalHost(host: string): boolean {
+  return /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/.test(host);
 }
 
 export function isPrivateNetworkHost(host: string): boolean {
