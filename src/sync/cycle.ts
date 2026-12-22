@@ -1,8 +1,9 @@
-import type { AppConfig, PlaylistSettings, PlaylistSummary } from "../types/index.js";
+import type { AppConfig, PlaylistSettings, PlaylistSummary, SyncMode } from "../types/index.js";
 import { errorMessage, type Logger } from "../utils/logger.js";
 import { Semaphore } from "../utils/concurrency.js";
 import type { PipelineOps } from "../downloader/pipeline.js";
 import type { PlaylistSource } from "../playlist/spotify.js";
+import type { SyncReporter } from "../status/types.js";
 import { syncPlaylist, type SyncTarget } from "./syncPlaylist.js";
 
 export interface CycleDeps {
@@ -11,6 +12,8 @@ export interface CycleDeps {
   readonly musicDir: string;
   readonly tempDir: string;
   readonly logger: Logger;
+  readonly reporter?: SyncReporter;
+  readonly wantedMode?: (target: SyncTarget) => SyncMode | undefined;
 }
 
 export interface CycleSummary {
@@ -23,7 +26,7 @@ function toTarget(playlist: PlaylistSettings): SyncTarget {
 }
 
 async function resolveTargets(config: AppConfig, deps: CycleDeps, signal?: AbortSignal): Promise<SyncTarget[]> {
-  const targets: SyncTarget[] = config.playlists.map(toTarget);
+  const targets: SyncTarget[] = config.playlists.filter((playlist) => playlist.enabled).map(toTarget);
   if (!config.random.enabled) {
     return targets;
   }
@@ -58,12 +61,12 @@ export async function runCycle(
 ): Promise<CycleSummary> {
   const startedAt = Date.now();
   const semaphore = new Semaphore(config.concurrency);
-  const targets = only?.map(toTarget) ?? (await resolveTargets(config, deps, signal));
+  const targets = only?.filter((playlist) => playlist.enabled).map(toTarget) ?? (await resolveTargets(config, deps, signal));
   const playlists = await Promise.all(
     targets.map((target) =>
       syncPlaylist(
         target,
-        { config, source: deps.source, semaphore, ops: deps.ops, musicDir: deps.musicDir, tempDir: deps.tempDir, logger: deps.logger },
+        { ...deps, config, semaphore },
         signal,
       ),
     ),

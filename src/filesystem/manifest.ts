@@ -36,11 +36,10 @@ export interface ManifestExtras {
   readonly coverHash?: string | undefined;
 }
 
-interface ParsedManifest {
-  readonly tracks: Map<string, string>;
-  readonly tags: Map<string, TagState>;
-  readonly cover: string | undefined;
-  readonly coverHash: string | undefined;
+type ParsedManifest = Omit<LoadedManifest, "status">;
+
+export function emptyManifest(status: LoadedManifest["status"]): LoadedManifest {
+  return { tracks: new Map(), tags: new Map(), cover: undefined, coverHash: undefined, status };
 }
 
 function parseManifest(text: string): ParsedManifest | undefined {
@@ -53,7 +52,11 @@ function parseManifest(text: string): ParsedManifest | undefined {
   if (typeof parsed !== "object" || parsed === null || !("tracks" in parsed)) {
     return undefined;
   }
-  const { tracks: rawTracks, cover, coverHash } = parsed as { tracks: unknown; cover?: unknown; coverHash?: unknown };
+  const { tracks: rawTracks, cover, coverHash } = parsed as {
+    tracks: unknown;
+    cover?: unknown;
+    coverHash?: unknown;
+  };
   if (typeof rawTracks !== "object" || rawTracks === null) {
     return undefined;
   }
@@ -84,14 +87,14 @@ export async function loadManifest(dir: string, backupCorrupt: boolean): Promise
   const path = join(dir, MANIFEST_FILE);
   const text = await readTextIfExists(path);
   if (text === undefined) {
-    return { tracks: new Map(), tags: new Map(), cover: undefined, coverHash: undefined, status: "missing" };
+    return emptyManifest("missing");
   }
   const parsed = parseManifest(text);
   if (parsed === undefined) {
     if (backupCorrupt) {
       await rename(path, join(dir, `.playlist2mp3.corrupt-${Date.now()}.json`));
     }
-    return { tracks: new Map(), tags: new Map(), cover: undefined, coverHash: undefined, status: "corrupt" };
+    return emptyManifest("corrupt");
   }
   return { ...parsed, status: "loaded" };
 }

@@ -1,6 +1,7 @@
 import type { AppConfig, PlaylistSettings, PlaylistSummary } from "../types/index.js";
 import { abortableSleep } from "../utils/duration.js";
 import { errorMessage, type Logger } from "../utils/logger.js";
+import type { SyncReporter } from "../status/types.js";
 import type { PlaylistSource } from "../playlist/spotify.js";
 
 const MAX_BACKOFF_MS = 3_600_000;
@@ -17,7 +18,7 @@ export class PlaylistWatcher {
   private readonly synced = new Map<string, string>();
   private readonly backoffs = new Map<string, Backoff>();
 
-  constructor(source: PlaylistSource, logger: Logger) {
+  constructor(source: PlaylistSource, logger: Logger, private readonly reporter?: SyncReporter) {
     this.source = source;
     this.logger = logger;
   }
@@ -26,6 +27,9 @@ export class PlaylistWatcher {
     for (const { name, revision } of summaries) {
       if (revision !== undefined) {
         this.synced.set(name, revision);
+        if (this.backoffs.get(name)?.revision === undefined) {
+          this.backoffs.delete(name);
+        }
       }
     }
   }
@@ -39,7 +43,7 @@ export class PlaylistWatcher {
     if (!this.source.getRevision) {
       return changed;
     }
-    for (const playlist of playlists) {
+    for (const playlist of playlists.filter((entry) => entry.enabled)) {
       const logger = this.logger.child(playlist.name);
       const previous = this.backoffs.get(playlist.name);
       const waiting = previous !== undefined && Date.now() < previous.until;
@@ -61,8 +65,10 @@ export class PlaylistWatcher {
           logger.warn(`${message}. Trying again less and less often, at least once an hour`);
         }
         this.postpone(playlist.name, undefined, intervalMs);
+        this.reporter?.playlistChecked(playlist.name, errorMessage(error));
         continue;
       }
+      this.reporter?.playlistChecked(playlist.name);
       if (unreachable) {
         logger.info("Checking the playlist for changes works again");
       }
