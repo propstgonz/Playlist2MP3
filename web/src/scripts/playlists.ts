@@ -132,7 +132,6 @@ function setupAdd(): void {
         return;
       }
       show(byId("pl-checking"), false);
-      inspected = data;
       const name = byId("pl-preview-name");
       const meta = byId("pl-preview-meta");
       if (name !== null) {
@@ -146,6 +145,7 @@ function setupAdd(): void {
       const duplicate = rows().some((row) => row.dataset["id"] === data.playlistId);
       show(byId("pl-duplicate"), duplicate);
       if (!duplicate) {
+        inspected = data;
         if (!folderEdited || folder.value.trim() === "") {
           folder.value = uniqueName(data.name);
           folderEdited = false;
@@ -183,7 +183,15 @@ function setupAdd(): void {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const data = inspected;
-    if (data === undefined || addButton.disabled) {
+    if (addButton.disabled) {
+      return;
+    }
+    if (data === undefined) {
+      if (link.value.trim() === "") {
+        link.focus();
+      } else if (byId("pl-duplicate")?.hidden !== false) {
+        later(0);
+      }
       return;
     }
     addError.textContent = "";

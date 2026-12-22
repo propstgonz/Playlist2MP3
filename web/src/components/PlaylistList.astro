@@ -14,43 +14,54 @@ const randomName = text(getPath(state?.config, "random.name")) ?? text(getPath(s
 const modeLabel = (mode: string): string => (mode === "incremental" ? T.modes.incremental : T.modes.mirror);
 ---
 {entries.length === 0 ? (
-  <p class="empty muted">{P.empty}</p>
+  <p class="muted">{P.empty}</p>
 ) : (
-  <ul class="playlist-list">
-    {entries.map((entry) => {
-      const status = statuses.find((item) => item.name === entry.name) ?? statuses.find((item) => item.playlistId === entry.playlistId);
-      const mode = entry.mode ?? fallbackMode;
-      const key = `${entry.playlistId ?? "x"}-${entry.index}`;
-      return (
-        <li class={entry.enabled ? "playlist-row" : "playlist-row paused"}>
-          <Cover src={coverPath(entry.playlistId)} />
-          <div class="row-main">
-            <h3>
-              <span class="row-name">{entry.name}</span>
-              {!entry.enabled && <span class="tag">{P.paused}</span>}
-              {entry.enabled && status?.syncing === true && <span class="tag accent">{P.syncing}</span>}
-            </h3>
-            <p class="muted small">
-              {status?.total === undefined ? P.songsUnknown : P.songs(status.total)}
-              {status?.unavailable !== undefined && status.unavailable > 0 && <> · {P.unavailable(status.unavailable)}</>}
-              {" · "}{modeLabel(mode)}
-              {" · "}{status?.checkedAt !== undefined ? <>{P.checked("")}<Time ms={status.checkedAt} /></> : P.neverChecked}
-            </p>
-            {status?.error !== undefined && <p class="error-text small">{reason(status.error)}</p>}
-          </div>
-          <div class="row-actions" data-index={entry.index} data-name={entry.name} data-id={entry.playlistId} data-mode={mode} data-enabled={String(entry.enabled)}>
-            <button type="button" class="btn small" id={`pause-${key}`} data-action="toggle-pause" aria-label={`${entry.enabled ? P.pause : P.resume}: ${entry.name}`}>{entry.enabled ? P.pause : P.resume}</button>
-            <button type="button" class="btn small" id={`edit-${key}`} data-action="edit" aria-label={`${P.edit}: ${entry.name}`}>{P.edit}</button>
-            <button type="button" class="btn small danger-text" id={`remove-${key}`} data-action="remove" aria-label={`${P.remove}: ${entry.name}`}>{P.remove}</button>
-            {entry.playlistId !== undefined && (
-              <a class="btn small ghost" href={canonicalUrl(entry.playlistId)} target="_blank" rel="noopener noreferrer" aria-label={`${P.open}: ${entry.name}`}>{P.open}</a>
-            )}
-          </div>
-        </li>
-      );
-    })}
-  </ul>
+  <div class="table-wrap">
+    <table class="playlists">
+      <thead>
+        <tr>
+          <th scope="col"><span class="visually-hidden">{P.cols.cover}</span></th>
+          <th scope="col">{P.cols.name}</th>
+          <th scope="col">{P.cols.mode}</th>
+          <th scope="col">{P.cols.songs}</th>
+          <th scope="col">{P.cols.state}</th>
+          <th scope="col"><span class="visually-hidden">{P.cols.actions}</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {entries.map((entry) => {
+          const status = statuses.find((item) => item.name === entry.name) ?? statuses.find((item) => item.playlistId === entry.playlistId);
+          const mode = entry.mode ?? fallbackMode;
+          const key = `${entry.playlistId ?? "x"}-${entry.index}`;
+          return (
+            <tr class={entry.enabled ? undefined : "paused"}>
+              <td class="cover-cell"><Cover src={coverPath(entry.playlistId)} /></td>
+              <th scope="row" class="name">
+                {entry.playlistId !== undefined ? (
+                  <a href={canonicalUrl(entry.playlistId)} target="_blank" rel="noopener noreferrer" title={P.open}>{entry.name}</a>
+                ) : entry.name}
+              </th>
+              <td>{modeLabel(mode)}</td>
+              <td>
+                {status?.total === undefined ? T.activity.notRead : status.total}
+                {status?.unavailable !== undefined && status.unavailable > 0 && <span class="muted"> ({P.unavailable(status.unavailable)})</span>}
+              </td>
+              <td>
+                {!entry.enabled ? P.paused : status?.error !== undefined ? <span class="error-text">{reason(status.error)}</span> : status?.syncing === true ? P.syncing : status?.checkedAt !== undefined ? P.upToDate : P.neverChecked}
+                {entry.enabled && status?.checkedAt !== undefined && <span class="muted small"><br />{P.checked("")}<Time ms={status.checkedAt} /></span>}
+              </td>
+              <td>
+                <div class="row-actions" data-index={entry.index} data-name={entry.name} data-id={entry.playlistId} data-mode={mode} data-enabled={String(entry.enabled)}>
+                  <button type="button" class="small" id={`edit-${key}`} data-action="edit" aria-label={`${P.edit}: ${entry.name}`}>{P.edit}</button>
+                  <button type="button" class="small" id={`pause-${key}`} data-action="toggle-pause" aria-label={`${entry.enabled ? P.pause : P.resume}: ${entry.name}`}>{entry.enabled ? P.pause : P.resume}</button>
+                  <button type="button" class="small" id={`remove-${key}`} data-action="remove" aria-label={`${P.remove}: ${entry.name}`}>{P.remove}</button>
+                </div>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </div>
 )}
-{randomOn && (
-  <p class="muted small random-note"><strong>{P.random}.</strong> {P.randomText(randomName)}</p>
-)}
+{randomOn && <p class="muted small">{P.random}: {P.randomText(randomName)}</p>}

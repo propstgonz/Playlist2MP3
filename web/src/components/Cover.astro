@@ -1,9 +1,9 @@
 ---
 interface Props {
   src: string | undefined;
-  size?: "s" | "m" | "l";
+  size?: "s" | "m";
 }
 
-const { src, size = "m" } = Astro.props;
+const { src, size = "s" } = Astro.props;
 ---
 <span class={`cover cover-${size}`} aria-hidden="true">{src !== undefined && <img src={src} alt="" loading="lazy" decoding="async" />}</span>
