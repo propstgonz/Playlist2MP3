@@ -1,9 +1,8 @@
 ---
 import type { ServiceStatus } from "../../../src/status/types.js";
 import { T, reason } from "../texts.js";
-import { coverPath, getPath, playlistsOf } from "../lib/config.js";
+import { getPath, playlistsOf } from "../lib/config.js";
 import Time from "./Time.astro";
-import Cover from "./Cover.astro";
 
 const state = Astro.locals.panel.state;
 const A = T.activity;
@@ -31,137 +30,155 @@ function sentence(current: ServiceStatus): string {
 }
 
 const recent = [...(status?.recent ?? [])].sort((a, b) => b.at - a.at).slice(0, 40);
-const busy = status?.phase === "syncing" || status?.phase === "starting";
+const failed = status?.playlists.filter((item) => item.failures.length > 0) ?? [];
 ---
 {status !== undefined && guide && (
-  <section class="card guide" aria-labelledby="guide-title">
+  <section aria-labelledby="guide-title">
     <h2 id="guide-title">{T.steps.title}</h2>
-    <p class="lead">{T.steps.intro}</p>
+    <p>{T.steps.intro}</p>
     <ol class="steps">
-      <li class={noMusic ? "step" : "step done"}>
-        <span class="step-mark" aria-hidden="true"></span>
-        <div>
-          <h3>{T.steps.folderTitle} <span class={noMusic ? "tag warn" : "tag ok"}>{noMusic ? T.steps.pending : T.steps.done}</span></h3>
-          <p>{noMusic ? T.steps.folderPending : T.steps.folderDone}</p>
-        </div>
+      <li>
+        <strong>{T.steps.folderTitle}</strong> <span class={noMusic ? "warn-text" : "ok-text"}>({noMusic ? T.steps.pending : T.steps.done})</span>
+        <br />{noMusic ? T.steps.folderPending : T.steps.folderDone}
       </li>
-      <li class={entries.length > 0 ? "step done" : "step"}>
-        <span class="step-mark" aria-hidden="true"></span>
-        <div>
-          <h3>{T.steps.playlistsTitle} <span class={entries.length > 0 ? "tag ok" : "tag warn"}>{entries.length > 0 ? T.steps.done : T.steps.pending}</span></h3>
-          <p>{entries.length > 0 ? T.steps.playlistsDone : T.steps.playlistsText}</p>
-          {entries.length === 0 && <p><a class="btn primary" href="/playlists">{T.steps.playlistsButton}</a></p>}
-        </div>
+      <li>
+        <strong>{T.steps.playlistsTitle}</strong> <span class={entries.length > 0 ? "ok-text" : "warn-text"}>({entries.length > 0 ? T.steps.done : T.steps.pending})</span>
+        <br />{entries.length > 0 ? T.steps.playlistsDone : T.steps.playlistsText}
+        {entries.length === 0 && <> <a href="/playlists">{T.steps.playlistsButton}</a></>}
       </li>
-      <li class="step">
-        <span class="step-mark" aria-hidden="true"></span>
-        <div>
-          <h3>{T.steps.enjoyTitle}</h3>
-          <p>{T.steps.enjoyText}</p>
-        </div>
-      </li>
+      <li><strong>{T.steps.enjoyTitle}</strong><br />{T.steps.enjoyText}</li>
     </ol>
   </section>
 )}
 {status !== undefined && !guide && (
   <>
-    <section class="card hero" aria-labelledby="now-title">
-      <div class="hero-main">
-        <h2 id="now-title" class="eyebrow">{A.now}</h2>
-        <p class={busy ? "phase busy" : "phase"}><span class="pulse" aria-hidden="true"></span>{sentence(status)}</p>
-        {status.dryRun && <p class="note warn dry-note">{A.dryRun}</p>}
-        <dl class="facts">
-          <div><dt>{A.lastFull}</dt><dd>{status.lastFullCheckAt !== undefined ? <Time ms={status.lastFullCheckAt} style="abs" /> : A.never}</dd></div>
-          <div><dt>{A.nextFull}</dt><dd>{status.nextFullCheckAt !== undefined ? <Time ms={status.nextFullCheckAt} style="rel" /> : A.never}</dd></div>
-        </dl>
-      </div>
+    <section aria-labelledby="now-title">
+      <h2 id="now-title">{A.statusLabel}</h2>
+      <p><strong>{sentence(status)}</strong>{status.dryRun && <span class="warn-text"> {A.dryRun}</span>}</p>
+      <dl class="facts">
+        <dt>{A.lastFull}</dt>
+        <dd>{status.lastFullCheckAt !== undefined ? <Time ms={status.lastFullCheckAt} style="abs" /> : A.never}</dd>
+        <dt>{A.nextFull}</dt>
+        <dd>{status.nextFullCheckAt !== undefined ? <Time ms={status.nextFullCheckAt} style="rel" /> : A.never}</dd>
+      </dl>
     </section>
 
-    <section class="card" aria-labelledby="active-title">
+    <section aria-labelledby="pl-title">
+      <h2 id="pl-title">{A.playlistsTitle}</h2>
+      {status.playlists.length === 0 ? (
+        <p class="muted">{A.noPlaylists}</p>
+      ) : (
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{A.cols.playlist}</th>
+                <th scope="col" class="num">{A.cols.songs}</th>
+                <th scope="col" class="num">{A.cols.pending}</th>
+                <th scope="col" class="num">{A.cols.unavailable}</th>
+                <th scope="col">{A.cols.state}</th>
+                <th scope="col">{A.cols.checked}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {status.playlists.map((item) => (
+                <tr>
+                  <th scope="row" class="name">{item.name}</th>
+                  <td class="num">{item.total ?? A.notRead}</td>
+                  <td class="num">{item.pending}</td>
+                  <td class="num">{item.unavailable ?? 0}</td>
+                  <td>
+                    {item.error !== undefined ? (
+                      <span class="error-text">{reason(item.error)}</span>
+                    ) : item.syncing ? (
+                      T.playlists.syncing
+                    ) : item.pending === 0 ? (
+                      A.upToDate
+                    ) : (
+                      A.pendingState
+                    )}
+                    {item.removalsHeld && <span class="warn-text"> {A.held}</span>}
+                  </td>
+                  <td>{item.checkedAt !== undefined ? <Time ms={item.checkedAt} /> : T.playlists.neverChecked}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+
+    <section aria-labelledby="active-title">
       <h2 id="active-title">{A.downloadingNow}</h2>
       {status.active.length === 0 ? (
         <p class="muted">{A.nothingDownloading}</p>
       ) : (
-        <ul class="active-list">
+        <ul class="plain">
           {status.active.map((item) => (
-            <li>
-              <span class="spinner" aria-hidden="true"></span>
-              <span class="active-text"><strong>{item.label}</strong><span class="muted">{item.playlist} · {A.since("")}<Time ms={item.startedAt} /></span></span>
-            </li>
+            <li>{item.label} <span class="muted">({item.playlist}, {A.since("")}<Time ms={item.startedAt} />)</span></li>
           ))}
         </ul>
       )}
     </section>
 
-    <section aria-labelledby="pl-title">
-      <h2 id="pl-title" class="section-title">{A.playlistsTitle}</h2>
-      {status.playlists.length === 0 ? (
-        <p class="card muted">{A.noPlaylists}</p>
-      ) : (
-        <ul class="status-grid">
-          {status.playlists.map((item) => {
-            const total = item.total ?? 0;
-            const done = Math.max(0, total - item.pending);
-            return (
-              <li class={item.error !== undefined ? "status-card has-error" : "status-card"}>
-                <Cover src={coverPath(item.playlistId)} size="l" />
-                <div class="status-body">
-                  <h3>{item.name}</h3>
-                  <p class="tags">
-                    {item.syncing && <span class="tag accent">{T.playlists.syncing}</span>}
-                    {!item.syncing && item.pending === 0 && item.error === undefined && <span class="tag ok">{A.upToDate}</span>}
-                    {item.removalsHeld && <span class="tag warn">{A.held}</span>}
-                  </p>
-                  <p class="muted">
-                    {item.total === undefined ? T.playlists.songsUnknown : T.playlists.songs(item.total)}
-                    {item.unavailable !== undefined && item.unavailable > 0 && <> · {T.playlists.unavailable(item.unavailable)}</>}
-                  </p>
-                  {item.pending > 0 && total > 0 && (
-                    <div class="progress-row">
-                      <progress max={total} value={done} aria-label={item.name}></progress>
-                      <span class="muted small">{A.pendingOf(item.pending, total)}</span>
-                    </div>
-                  )}
-                  <p class="muted small">
-                    {item.syncedAt !== undefined ? <>{A.synced("")}<Time ms={item.syncedAt} /></> : item.checkedAt !== undefined ? <>{T.playlists.checked("")}<Time ms={item.checkedAt} /></> : T.playlists.neverChecked}
-                  </p>
-                  {item.error !== undefined && <p class="error-text">{reason(item.error)}</p>}
-                  {item.failures.length > 0 && (
-                    <details class="failures" id={`fail-${item.playlistId}`}>
-                      <summary>{A.failedTitle(item.failures.length)}</summary>
-                      <ul>
-                        {item.failures.map((failure) => (
-                          <li>
-                            <strong>{failure.label}</strong>
-                            <span class="muted small">{A.stageLabel}: {A.stages[failure.stage] ?? failure.stage}</span>
-                            <span class="reason" title={failure.reason}>{reason(failure.reason)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
+    {failed.length > 0 && (
+      <section aria-labelledby="failed-title">
+        <h2 id="failed-title">{A.failedSection}</h2>
+        {failed.map((item) => (
+          <>
+            <h3>{item.name}</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{A.cols.song}</th>
+                    <th scope="col">{A.cols.stage}</th>
+                    <th scope="col">{A.cols.reason}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {item.failures.map((failure) => (
+                    <tr>
+                      <td>{failure.label}</td>
+                      <td>{A.stages[failure.stage] ?? failure.stage}</td>
+                      <td title={failure.reason}>{reason(failure.reason)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ))}
+      </section>
+    )}
 
-    <section class="card" aria-labelledby="recent-title">
+    <section aria-labelledby="recent-title">
       <h2 id="recent-title">{A.recentTitle}</h2>
       {recent.length === 0 ? (
         <p class="muted">{A.noRecent}</p>
       ) : (
-        <ol class="events">
-          {recent.map((event) => (
-            <li class={`event event-${event.kind}`}>
-              <Time ms={event.at} style="clock" />
-              <span class={event.kind === "failed" || event.kind === "error" ? "tag bad" : event.kind === "downloaded" ? "tag ok" : "tag"}>{A.kinds[event.kind] ?? event.kind}</span>
-              <span class="event-text"><strong>{event.playlist}</strong> {event.kind === "error" || event.kind === "failed" ? reason(event.text) : event.text}</span>
-            </li>
-          ))}
-        </ol>
+        <div class="table-wrap">
+          <table class="log">
+            <thead>
+              <tr>
+                <th scope="col">{A.cols.time}</th>
+                <th scope="col">{A.cols.playlist}</th>
+                <th scope="col">{A.cols.event}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recent.map((event) => (
+                <tr>
+                  <td><Time ms={event.at} style="clock" /></td>
+                  <td>{event.playlist}</td>
+                  <td class={event.kind === "failed" || event.kind === "error" ? "error-text" : undefined}>
+                    {A.kinds[event.kind] ?? event.kind}: {event.kind === "error" || event.kind === "failed" ? reason(event.text) : event.text}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   </>
