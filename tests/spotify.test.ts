@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SpotifyClient, EMBED_TRACK_LIST_CAP } from "../src/playlist/spotify.js";
 import { KNOWN_QUERY_HASHES, QueryHashProvider, findHashInSource, lazyChunkUrls } from "../src/playlist/queryHash.js";
+import { NotPublicError } from "../src/playlist/embedPage.js";
 import { NonRetryableError } from "../src/utils/retry.js";
 import { rootLogger } from "../src/utils/logger.js";
 import "./helpers.js";
@@ -358,6 +359,42 @@ test("a private or missing playlist fails without retrying", async () => {
   const router = makeFetch({ embedStatus: 404 });
   await withFetch(router.fetch, async () => {
     await assert.rejects(client().getPlaylist("missing"), NonRetryableError);
+  });
+});
+
+test("inspecting counts songs the way the sync does, and falls back to the embed page", async () => {
+  const cover = { visualIdentity: { image: [{ url: "https://image-cdn-ak.spotifycdn.com/image/big", maxWidth: 640 }] } };
+  const small = makeFetch({
+    embedTracks: [embedItem(1), embedItem(2, { isPlayable: false })],
+    embedEntity: { name: "Mix", ...cover },
+    pathfinder: () => new Response(partnerPage([partnerTrack(1), partnerTrack(2)], 2), { status: 200 }),
+  });
+  await withFetch(small.fetch, async () => {
+    assert.deepEqual(await client().inspect("p"), {
+      playlistId: "p",
+      name: "Mix",
+      coverUrl: "https://image-cdn-ak.spotifycdn.com/image/big",
+      total: 2,
+      unavailable: 0,
+    });
+  });
+  assert.equal(small.calls.filter((u) => u.startsWith(PATHFINDER_PREFIX)).length, 1);
+  const large = makeFetch({
+    embedTracks: Array.from({ length: EMBED_TRACK_LIST_CAP }, (_, i) => embedItem(i)),
+    pathfinder: () => new Response(partnerPage([partnerTrack(0), partnerTrack(1, { playability: { playable: false } })], 321), { status: 200 }),
+  });
+  await withFetch(large.fetch, async () => {
+    const inspected = await client().inspect("p");
+    assert.deepEqual([inspected.total, inspected.unavailable], [320, 1]);
+  });
+  const down = makeFetch({ embedTracks: [embedItem(1), embedItem(2, { title: "", isPlayable: false })] });
+  await withFetch(down.fetch, async () => {
+    const inspected = await client().inspect("p");
+    assert.deepEqual([inspected.total, inspected.unavailable], [2, 1]);
+  });
+  assert.equal(down.calls.filter((u) => u.startsWith(PATHFINDER_PREFIX)).length, 1);
+  await withFetch(makeFetch({ embedStatus: 404 }).fetch, async () => {
+    await assert.rejects(client().inspect("p"), NotPublicError);
   });
 });
 

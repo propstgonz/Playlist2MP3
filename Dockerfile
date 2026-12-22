@@ -7,6 +7,7 @@ RUN npm ci
 
 COPY tsconfig.json ./
 COPY src ./src
+COPY web ./web
 RUN npm run build
 
 
@@ -18,6 +19,8 @@ RUN apk add --no-cache ffmpeg python3 setpriv \
 
 WORKDIR /app
 ENV NODE_ENV=production \
+    ASTRO_TELEMETRY_DISABLED=1 \
+    WEB_HOST=0.0.0.0 \
     PATH=/opt/yt-dlp/bin:$PATH \
     HOME=/tmp/playlist2mp3/home \
     XDG_CACHE_HOME=/tmp/playlist2mp3/cache
@@ -26,7 +29,7 @@ COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist ./dist
-COPY web ./web
+COPY --from=builder /app/web/dist ./web/dist
 COPY docker-entrypoint.sh ./
 
 RUN mkdir -p /tmp/playlist2mp3 /config /music && chown -R node:node /tmp/playlist2mp3 /music

@@ -1,0 +1,55 @@
+---
+import Layout from "../layouts/Layout.astro";
+import Field, { type FieldKind } from "../components/Field.astro";
+import { T } from "../texts.js";
+import { getPath } from "../lib/config.js";
+
+const { auth, state } = Astro.locals.panel;
+if (auth.required && !auth.signedIn) {
+  return Astro.redirect("/acceso");
+}
+const S = T.settings;
+const list = (key: string, fallback: string[]): string[] => {
+  const value = getPath(state?.options, key);
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : fallback;
+};
+const groups: readonly { key: keyof typeof S.groups; fields: [string, FieldKind, string[]?][] }[] = [
+  { key: "folder", fields: [["musicDir", "text"], ["watchInterval", "duration-off"], ["syncInterval", "duration"], ["timezone", "timezone"]] },
+  { key: "downloads", fields: [["concurrency", "number"], ["audio.quality", "select", list("audioQualities", ["best"])], ["defaults.fileName", "text"], ["defaults.mode", "mode"]] },
+  { key: "matching", fields: [["matching.strict", "bool"], ["matching.durationToleranceSec", "number"], ["matching.youtubeFallback", "bool"]] },
+  { key: "random", fields: [["random.enabled", "bool"], ["random.name", "text"], ["random.maxTracks", "number"], ["random.mode", "mode"]] },
+  { key: "web", fields: [["web.enabled", "bool"], ["web.port", "number"], ["web.lan", "bool"]] },
+  { key: "advanced", fields: [["logLevel", "select", list("logLevels", ["info"])], ["dryRun", "bool"]] },
+];
+const saved = Astro.url.searchParams.get("guardado");
+const merged = Astro.url.searchParams.get("fusion") === "1";
+---
+<Layout title={S.title} page="ajustes">
+  <h1>{S.title}</h1>
+  {state === undefined ? <p class="error-text">{T.stateMissing}</p> : (
+    <>
+      <p class="muted">{S.intro}</p>
+      {saved !== null && <p class="banner ok" role="status">{saved === "inicio" ? S.savedStart : S.saved}{merged && <> {T.dialogs.merged}</>}</p>}
+      <div class="banner warn" id="external-change" hidden>
+        <p>{S.externalChange}</p>
+        <a class="btn small" href="/ajustes">{S.reload}</a>
+      </div>
+      <form id="settings-form" novalidate>
+        {groups.map((group) => (
+          <fieldset class="group">
+            <legend>{S.groups[group.key]}</legend>
+            {group.fields.map(([path, kind, choices]) => <Field path={path} kind={kind} choices={choices} />)}
+          </fieldset>
+        ))}
+        <p class="field-error" id="settings-error" role="alert"></p>
+        <div class="savebar">
+          <p id="settings-status" role="status">{S.noChanges}</p>
+          <div class="actions">
+            <button type="reset" id="settings-discard" disabled>{S.discard}</button>
+            <button type="submit" class="primary" id="settings-save" disabled>{S.save}</button>
+          </div>
+        </div>
+      </form>
+    </>
+  )}
+</Layout>

@@ -8,3 +8,5 @@ config/secrets.json
 config/*.playlist2mp3-tmp
 docker-compose.override.yml
 config/secrets.json.corrupt-*
+web/dist/
+web/.astro/

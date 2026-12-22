@@ -1,0 +1,13 @@
+---
+import Banners from "../../components/Banners.astro";
+
+export const partial = true;
+const { auth, state } = Astro.locals.panel;
+if (auth.required && !auth.signedIn) {
+  return new Response(null, { status: 401 });
+}
+if (state === undefined) {
+  return new Response(null, { status: 503 });
+}
+---
+<Banners />

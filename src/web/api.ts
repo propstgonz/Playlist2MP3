@@ -8,7 +8,7 @@ export interface AppliedSettings {
   readonly lan: boolean;
 }
 
-export type StartSetting = "musicDir" | "web.port" | "web.lan";
+export type StartSetting = "musicDir" | "web.enabled" | "web.port" | "web.lan";
 
 export interface RemovalPreview {
   readonly playlist: string;
@@ -28,9 +28,15 @@ export interface AppState {
   readonly etag: string;
   readonly defaults: JsonObject;
   readonly options: JsonObject;
-  readonly applied: AppliedSettings;
+  readonly applied: AppliedSettings | undefined;
   readonly needsStart: readonly StartSetting[];
   readonly status: ServiceStatus;
+}
+
+export interface PanelLocals {
+  readonly auth: AuthView;
+  readonly lan: boolean;
+  readonly state: AppState | undefined;
 }
 
 export interface SaveRequest {
@@ -75,7 +81,6 @@ export interface InspectedPlaylist {
   readonly coverUrl: string | undefined;
   readonly total: number;
   readonly unavailable: number;
-  readonly isPrivate: boolean;
 }
 
 export interface PasswordSetup {

@@ -1,0 +1,20 @@
+---
+import Layout from "../layouts/Layout.astro";
+import Activity from "../components/Activity.astro";
+import { T } from "../texts.js";
+
+const { auth, state } = Astro.locals.panel;
+if (auth.required && !auth.signedIn) {
+  return Astro.redirect("/acceso");
+}
+---
+<Layout title={T.activity.title} page="actividad">
+  <div class="page-head">
+    <h1>{T.activity.title}</h1>
+    {state !== undefined && state.status.phase !== "no-music-folder" && (
+      <button type="button" class="primary" id="sync-now" data-action="sync">{T.activity.sync}</button>
+    )}
+  </div>
+  <p class="flash-inline" id="sync-message" role="status"></p>
+  {state === undefined ? <p class="error-text">{T.stateMissing}</p> : <div data-live="/partials/actividad"><Activity /></div>}
+</Layout>

@@ -22,7 +22,11 @@ export function isExampleFolder(folder: string): boolean {
 
 export function hostFolder(folder: string): string {
   if (/^[A-Za-z]:[\\/]/.test(folder)) {
-    return folder.replace(/\\/g, "/");
+    const path = folder.replace(/\\/g, "/");
+    if (posix.normalize(path.slice(2)) === "/") {
+      throw new SetupError(`"${folder}" es el disco entero. Elige una carpeta para la música.`);
+    }
+    return path;
   }
   if (/^(?:\\\\|\/\/)/.test(folder)) {
     throw new SetupError(`"${folder}" es una carpeta de red y Docker no puede usarla así. Elige una carpeta de este ordenador.`);

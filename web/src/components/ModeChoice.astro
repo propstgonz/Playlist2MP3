@@ -1,0 +1,23 @@
+---
+import { T } from "../texts.js";
+
+interface Props {
+  name: string;
+  checked: string;
+  legend?: string;
+  modes?: readonly string[];
+}
+
+const { name, checked, legend = T.playlists.modeLabel, modes = ["mirror", "incremental"] } = Astro.props;
+const label = (mode: string): string => (mode === "incremental" ? T.modes.incremental : T.modes.mirror);
+const help = (mode: string): string => (mode === "incremental" ? T.modes.incrementalHelp : T.modes.mirrorHelp);
+---
+<fieldset class="choices">
+  <legend>{legend}</legend>
+  {modes.map((mode) => (
+    <label class="check">
+      <input type="radio" name={name} value={mode} checked={mode === checked} />
+      <span>{label(mode)} <span class="muted small">{help(mode)}</span></span>
+    </label>
+  ))}
+</fieldset>

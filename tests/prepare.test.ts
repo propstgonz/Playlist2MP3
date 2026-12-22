@@ -182,7 +182,7 @@ test("host folders are absolute or inside the project", () => {
   assert.equal(hostFolder("/srv/my music"), "/srv/my music");
   assert.equal(hostFolder("./music/../songs/"), "./songs");
   assert.equal(hostFolder(".\\music"), "./music");
-  for (const bad of ["~/Music", "Music", "C:Music", "C:", "../music", "./", "./../x", "/", "//", "\\\\nas\\music", "//nas/music"]) {
+  for (const bad of ["~/Music", "Music", "C:Music", "C:", "../music", "./", "./../x", "/", "//", "C:/", "C:\\", "D:/", "c://", "C:/music/..", "\\\\nas\\music", "//nas/music"]) {
     assert.throws(() => hostFolder(bad), SetupError, bad);
   }
 });

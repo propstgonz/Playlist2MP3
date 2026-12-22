@@ -1,0 +1,185 @@
+---
+import type { ServiceStatus } from "../../../src/status/types.js";
+import { T, reason } from "../texts.js";
+import { getPath, playlistsOf } from "../lib/config.js";
+import Time from "./Time.astro";
+
+const state = Astro.locals.panel.state;
+const A = T.activity;
+const status: ServiceStatus | undefined = state?.status;
+const entries = playlistsOf(state?.config);
+const randomOn = getPath(state?.config, "random.enabled") === true;
+const noMusic = status?.phase === "no-music-folder";
+const guide = noMusic || (entries.length === 0 && !randomOn);
+
+function sentence(current: ServiceStatus): string {
+  switch (current.phase) {
+    case "starting":
+      return A.phase.starting;
+    case "watching":
+      return A.phase.watching;
+    case "waiting-for-playlists":
+      return A.phase.waiting;
+    case "no-music-folder":
+      return A.phase.noMusic;
+    case "stopping":
+      return A.phase.stopping;
+    default:
+      return current.active.length > 0 ? A.phase.downloading(current.active.length) : A.phase.syncingIdle;
+  }
+}
+
+const recent = [...(status?.recent ?? [])].sort((a, b) => b.at - a.at).slice(0, 40);
+const failed = status?.playlists.filter((item) => item.failures.length > 0) ?? [];
+---
+{status !== undefined && guide && (
+  <section aria-labelledby="guide-title">
+    <h2 id="guide-title">{T.steps.title}</h2>
+    <p>{T.steps.intro}</p>
+    <ol class="steps">
+      <li>
+        <strong>{T.steps.folderTitle}</strong> <span class={noMusic ? "warn-text" : "ok-text"}>({noMusic ? T.steps.pending : T.steps.done})</span>
+        <br />{noMusic ? T.steps.folderPending : T.steps.folderDone}
+      </li>
+      <li>
+        <strong>{T.steps.playlistsTitle}</strong> <span class={entries.length > 0 ? "ok-text" : "warn-text"}>({entries.length > 0 ? T.steps.done : T.steps.pending})</span>
+        <br />{entries.length > 0 ? T.steps.playlistsDone : T.steps.playlistsText}
+        {entries.length === 0 && <> <a href="/playlists">{T.steps.playlistsButton}</a></>}
+      </li>
+      <li><strong>{T.steps.enjoyTitle}</strong><br />{T.steps.enjoyText}</li>
+    </ol>
+  </section>
+)}
+{status !== undefined && !guide && (
+  <>
+    <section aria-labelledby="now-title">
+      <h2 id="now-title">{A.statusLabel}</h2>
+      <p><strong>{sentence(status)}</strong>{status.dryRun && <span class="warn-text"> {A.dryRun}</span>}</p>
+      <dl class="facts">
+        <dt>{A.lastFull}</dt>
+        <dd>{status.lastFullCheckAt !== undefined ? <Time ms={status.lastFullCheckAt} style="abs" /> : A.never}</dd>
+        <dt>{A.nextFull}</dt>
+        <dd>{status.nextFullCheckAt !== undefined ? <Time ms={status.nextFullCheckAt} style="rel" /> : A.never}</dd>
+      </dl>
+    </section>
+
+    <section aria-labelledby="pl-title">
+      <h2 id="pl-title">{A.playlistsTitle}</h2>
+      {status.playlists.length === 0 ? (
+        <p class="muted">{A.noPlaylists}</p>
+      ) : (
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{A.cols.playlist}</th>
+                <th scope="col" class="num">{A.cols.songs}</th>
+                <th scope="col" class="num">{A.cols.pending}</th>
+                <th scope="col" class="num">{A.cols.unavailable}</th>
+                <th scope="col">{A.cols.state}</th>
+                <th scope="col">{A.cols.checked}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {status.playlists.map((item) => (
+                <tr>
+                  <th scope="row" class="name">{item.name}</th>
+                  <td class="num">{item.total ?? A.notRead}</td>
+                  <td class="num">{item.pending}</td>
+                  <td class="num">{item.unavailable ?? 0}</td>
+                  <td>
+                    {item.error !== undefined ? (
+                      <span class="error-text">{reason(item.error)}</span>
+                    ) : item.syncing ? (
+                      T.playlists.syncing
+                    ) : item.pending === 0 ? (
+                      A.upToDate
+                    ) : (
+                      A.pendingState
+                    )}
+                    {item.removalsHeld && <span class="warn-text"> {A.held}</span>}
+                  </td>
+                  <td>{item.checkedAt !== undefined ? <Time ms={item.checkedAt} /> : T.playlists.neverChecked}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+
+    <section aria-labelledby="active-title">
+      <h2 id="active-title">{A.downloadingNow}</h2>
+      {status.active.length === 0 ? (
+        <p class="muted">{A.nothingDownloading}</p>
+      ) : (
+        <ul class="plain">
+          {status.active.map((item) => (
+            <li>{item.label} <span class="muted">({item.playlist}, {A.since("")}<Time ms={item.startedAt} />)</span></li>
+          ))}
+        </ul>
+      )}
+    </section>
+
+    {failed.length > 0 && (
+      <section aria-labelledby="failed-title">
+        <h2 id="failed-title">{A.failedSection}</h2>
+        {failed.map((item) => (
+          <>
+            <h3>{item.name}</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{A.cols.song}</th>
+                    <th scope="col">{A.cols.stage}</th>
+                    <th scope="col">{A.cols.reason}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {item.failures.map((failure) => (
+                    <tr>
+                      <td>{failure.label}</td>
+                      <td>{A.stages[failure.stage] ?? failure.stage}</td>
+                      <td title={failure.reason}>{reason(failure.reason)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ))}
+      </section>
+    )}
+
+    <section aria-labelledby="recent-title">
+      <h2 id="recent-title">{A.recentTitle}</h2>
+      {recent.length === 0 ? (
+        <p class="muted">{A.noRecent}</p>
+      ) : (
+        <div class="table-wrap">
+          <table class="log">
+            <thead>
+              <tr>
+                <th scope="col">{A.cols.time}</th>
+                <th scope="col">{A.cols.playlist}</th>
+                <th scope="col">{A.cols.event}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recent.map((event) => (
+                <tr>
+                  <td><Time ms={event.at} style="clock" /></td>
+                  <td>{event.playlist}</td>
+                  <td class={event.kind === "failed" || event.kind === "error" ? "error-text" : undefined}>
+                    {A.kinds[event.kind] ?? event.kind}: {event.kind === "error" || event.kind === "failed" ? reason(event.text) : event.text}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  </>
+)}
