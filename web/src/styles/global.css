@@ -62,7 +62,7 @@ main:focus { outline: none; }
 
 .skip:focus { top: 0.5rem; }
 .wrap { max-width: 960px; margin: 0 auto; padding: 0 1rem; }
-main { padding-top: 1.25rem; padding-bottom: 3rem; }
+main.wrap { padding-top: 1.25rem; padding-bottom: 3rem; }
 
 .top {
   position: sticky;
