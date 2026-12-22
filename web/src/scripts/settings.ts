@@ -107,9 +107,6 @@ export function setupSettings(): ((event: ServerEvent) => void) | undefined {
     save.disabled = saving || count === 0;
     discard.disabled = saving || count === 0;
     status.textContent = count > 0 ? S.unsaved : S.noChanges;
-    for (const field of fields) {
-      field.classList.toggle("changed", controls(field).some(changed));
-    }
     showExternal();
   };
 

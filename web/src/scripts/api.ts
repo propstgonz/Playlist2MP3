@@ -81,7 +81,7 @@ function confirmRemovals(removals: readonly RemovalPreview[]): Promise<boolean> 
       list.setAttribute("aria-label", entry.playlist);
       return el(
         "section",
-        { class: "removal" },
+        {},
         el("h3", { text: `${entry.playlist} (${T.dialogs.removalsFiles(entry.files.length)})` }),
         el("p", { class: entry.unknown ? "warn-text" : "", text: entry.unknown ? T.dialogs.removalsUnknown : T.dialogs.removalsText }),
         list,
