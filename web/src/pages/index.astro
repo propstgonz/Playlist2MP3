@@ -12,11 +12,9 @@ if (auth.required && !auth.signedIn) {
   <div class="page-head">
     <h1>{T.activity.title}</h1>
     {state !== undefined && state.status.phase !== "no-music-folder" && (
-      <div class="page-actions">
-        <button type="button" class="btn primary" id="sync-now" data-action="sync">{T.activity.sync}</button>
-      </div>
+      <button type="button" class="primary" id="sync-now" data-action="sync">{T.activity.sync}</button>
     )}
   </div>
   <p class="flash-inline" id="sync-message" role="status"></p>
-  {state === undefined ? <p class="card error-text">{T.stateMissing}</p> : <div class="stack" data-live="/partials/actividad"><Activity /></div>}
+  {state === undefined ? <p class="error-text">{T.stateMissing}</p> : <div data-live="/partials/actividad"><Activity /></div>}
 </Layout>

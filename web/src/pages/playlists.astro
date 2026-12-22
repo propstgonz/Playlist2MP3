@@ -14,76 +14,67 @@ const P = T.playlists;
 const mode = defaultMode(state?.config, state?.defaults);
 ---
 <Layout title={P.title} page="playlists">
-  <div class="page-head">
-    <h1>{P.title}</h1>
-  </div>
-  {state === undefined ? <p class="card error-text">{T.stateMissing}</p> : (
-    <div class="stack">
-      <section class="card add-card" aria-labelledby="add-title">
+  <h1>{P.title}</h1>
+  {state === undefined ? <p class="error-text">{T.stateMissing}</p> : (
+    <>
+      <section aria-labelledby="add-title">
         <h2 id="add-title">{P.addTitle}</h2>
         <p class="muted">{P.intro}</p>
         <form id="add-form" data-default-mode={mode} novalidate>
           <div class="field">
-            <label class="field-label" for="pl-link">{P.linkLabel}</label>
-            <input id="pl-link" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder={P.linkPlaceholder} aria-describedby="pl-link-help pl-status" />
+            <label for="pl-link">{P.linkLabel}</label>
+            <div class="row">
+              <input id="pl-link" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder={P.linkPlaceholder} aria-describedby="pl-link-help pl-status" />
+              <button type="submit" class="primary" id="pl-add">{P.add}</button>
+            </div>
             <p class="help" id="pl-link-help">{P.linkHelp}</p>
           </div>
           <div id="pl-status" aria-live="polite">
             <p class="muted" id="pl-checking" hidden>{P.checking}</p>
             <p class="error-text" id="pl-problem" hidden></p>
-            <div class="private-help" id="pl-private" hidden>
-              <h3>{P.privateTitle}</h3>
-              <p>{P.privateText}</p>
+            <div class="banner warn" id="pl-private" hidden>
+              <p><strong>{P.privateTitle}.</strong> {P.privateText}</p>
               <ol>{P.privateSteps.map((step) => <li>{step}</li>)}</ol>
             </div>
             <div class="preview" id="pl-preview" hidden>
-              <Cover src={undefined} size="l" />
-              <div>
-                <p class="preview-name" id="pl-preview-name"></p>
-                <p class="muted" id="pl-preview-meta"></p>
-                <p class="error-text" id="pl-duplicate" hidden>{P.already}</p>
-              </div>
+              <Cover src={undefined} size="m" />
+              <p><strong id="pl-preview-name"></strong> <span class="muted" id="pl-preview-meta"></span> <span class="error-text" id="pl-duplicate" hidden>{P.already}</span></p>
             </div>
             <p class="ok-text" id="pl-added" hidden></p>
           </div>
-          <div class="add-options" id="pl-options" hidden>
+          <div id="pl-options" hidden>
             <div class="field">
-              <label class="field-label" for="pl-folder">{P.folderLabel}</label>
+              <label for="pl-folder">{P.folderLabel}</label>
               <input id="pl-folder" type="text" autocomplete="off" required aria-describedby="pl-folder-help pl-add-error" />
               <p class="help" id="pl-folder-help">{P.folderHelp}</p>
             </div>
             <ModeChoice name="add-mode" checked={mode} />
             <p class="field-error" id="pl-add-error" role="alert"></p>
-            <div class="actions start">
-              <button type="submit" class="btn primary" id="pl-add">{P.add}</button>
-            </div>
           </div>
         </form>
       </section>
 
-      <section class="card" aria-labelledby="list-title">
+      <section aria-labelledby="list-title">
         <h2 id="list-title" tabindex="-1">{P.listTitle}</h2>
         <div data-live="/partials/playlists" id="pl-list"><PlaylistList /></div>
       </section>
-    </div>
+    </>
   )}
 
   <dialog id="dlg-edit" class="dialog" aria-labelledby="dlg-edit-title">
     <form id="edit-form" novalidate>
       <h2 id="dlg-edit-title">{P.editTitle}</h2>
-      <div class="dialog-body stack">
-        <div class="field">
-          <label class="field-label" for="edit-name">{P.folderLabel}</label>
-          <input id="edit-name" type="text" autocomplete="off" required aria-describedby="edit-name-help edit-error" />
-          <p class="help" id="edit-name-help">{P.folderHelp}</p>
-        </div>
-        <p class="banner warn" id="edit-rename" hidden>{P.renameWarning}</p>
-        <ModeChoice name="edit-mode" checked={mode} />
-        <p class="field-error" id="edit-error" role="alert"></p>
+      <div class="field">
+        <label for="edit-name">{P.folderLabel}</label>
+        <input id="edit-name" type="text" autocomplete="off" required aria-describedby="edit-name-help edit-error" />
+        <p class="help" id="edit-name-help">{P.folderHelp}</p>
       </div>
+      <p class="banner warn" id="edit-rename" hidden>{P.renameWarning}</p>
+      <ModeChoice name="edit-mode" checked={mode} />
+      <p class="field-error" id="edit-error" role="alert"></p>
       <div class="actions">
-        <button type="button" class="btn" data-action="close-dialog">{T.cancel}</button>
-        <button type="submit" class="btn primary" id="edit-submit">{P.editSave}</button>
+        <button type="button" data-action="close-dialog">{T.cancel}</button>
+        <button type="submit" class="primary" id="edit-submit">{P.editSave}</button>
       </div>
     </form>
   </dialog>
@@ -91,10 +82,10 @@ const mode = defaultMode(state?.config, state?.defaults);
   <dialog id="dlg-remove" class="dialog" aria-labelledby="dlg-remove-title">
     <form method="dialog">
       <h2 id="dlg-remove-title"></h2>
-      <div class="dialog-body"><p>{P.removeText}</p></div>
+      <p>{P.removeText}</p>
       <div class="actions">
-        <button type="submit" value="cancel" class="btn" autofocus>{T.cancel}</button>
-        <button type="submit" value="ok" class="btn danger">{P.removeConfirm}</button>
+        <button type="submit" value="cancel" autofocus>{T.cancel}</button>
+        <button type="submit" value="ok" class="danger">{P.removeConfirm}</button>
       </div>
     </form>
   </dialog>

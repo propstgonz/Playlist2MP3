@@ -15,9 +15,9 @@ const help = (mode: string): string => (mode === "incremental" ? T.modes.increme
 <fieldset class="choices">
   <legend>{legend}</legend>
   {modes.map((mode) => (
-    <label class="choice">
+    <label class="check">
       <input type="radio" name={name} value={mode} checked={mode === checked} />
-      <span><strong>{label(mode)}</strong><span class="muted small">{help(mode)}</span></span>
+      <span>{label(mode)} <span class="muted small">{help(mode)}</span></span>
     </label>
   ))}
 </fieldset>

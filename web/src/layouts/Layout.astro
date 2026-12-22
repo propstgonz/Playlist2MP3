@@ -31,8 +31,8 @@ const showNav = page !== "acceso";
   <body data-page={page} data-etag={state?.etag}>
     <a class="skip" href="#main">{T.skip}</a>
     <header class="top">
-      <div class="top-inner">
-        <a class="brand" href="/"><img src={icon.src} alt="" width="28" height="28" /><span>{T.appName}</span></a>
+      <div class="top-inner wrap">
+        <a class="brand" href="/">{T.appName}</a>
         {showNav && (
           <nav aria-label={T.nav.label}>
             <ul>
@@ -44,24 +44,24 @@ const showNav = page !== "acceso";
         )}
         <p class="conn" id="conn" role="status" hidden>{T.offline}</p>
         {auth.required && auth.signedIn && (
-          <button type="button" class="btn ghost small" data-action="sign-out">{T.nav.signOut}</button>
+          <button type="button" class="small" data-action="sign-out">{T.nav.signOut}</button>
         )}
       </div>
     </header>
     {showNav && (
-      <section class="banners" aria-label={T.banners.title} aria-live="polite" data-live="/partials/avisos"><Banners /></section>
+      <section class="banners wrap" aria-label={T.banners.title} aria-live="polite" data-live="/partials/avisos"><Banners /></section>
     )}
-    <p class="flash" id="flash" role="status" aria-live="polite"></p>
-    <main id="main" tabindex="-1">
+    <p class="flash wrap" id="flash" role="status" aria-live="polite"></p>
+    <main id="main" class="wrap" tabindex="-1">
       <slot />
     </main>
     <dialog id="dlg-removals" class="dialog wide" aria-labelledby="dlg-removals-title">
       <form method="dialog">
         <h2 id="dlg-removals-title">{T.dialogs.removalsTitle}</h2>
-        <div class="dialog-body" id="dlg-removals-body"></div>
+        <div id="dlg-removals-body"></div>
         <div class="actions">
-          <button type="submit" value="cancel" class="btn" autofocus>{T.cancel}</button>
-          <button type="submit" value="ok" class="btn danger">{T.dialogs.removalsConfirm}</button>
+          <button type="submit" value="cancel" autofocus>{T.cancel}</button>
+          <button type="submit" value="ok" class="danger">{T.dialogs.removalsConfirm}</button>
         </div>
       </form>
     </dialog>

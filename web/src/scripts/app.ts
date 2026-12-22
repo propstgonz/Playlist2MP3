@@ -43,7 +43,7 @@ document.addEventListener("click", (event) => {
       try {
         await call("POST", "/api/sync", {});
         if (message !== null) {
-          message.className = "flash-inline ok";
+          message.className = "flash-inline ok-text";
           message.textContent = T.activity.syncRequested;
           setTimeout(() => {
             if (message.textContent === T.activity.syncRequested) {
@@ -53,7 +53,7 @@ document.addEventListener("click", (event) => {
         }
       } catch (failure) {
         if (message !== null) {
-          message.className = "flash-inline bad";
+          message.className = "flash-inline error-text";
           message.textContent = `${T.activity.syncFailed} ${failureText(failure)}`;
         }
       }

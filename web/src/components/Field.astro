@@ -74,14 +74,14 @@ const amountRange = minMs !== undefined && maxMs !== undefined ? amountLimits(mi
 const hasExample = path === "defaults.fileName";
 const describedBy = hasExample ? `${id}-help ${id}-example ${id}-err` : `${id}-help ${id}-err`;
 ---
-<div class={pending ? "field pending" : "field"} data-path={path} data-kind={kind} data-min-ms={minMs} data-max-ms={maxMs}>
+<div class="field" data-path={path} data-kind={kind} data-min-ms={minMs} data-max-ms={maxMs}>
   {kind === "bool" ? (
-    <label class="switch" for={id}>
-      <input type="checkbox" role="switch" id={id} checked={current === true} aria-describedby={describedBy} />
-      <span class="switch-label">{info.label}</span>
+    <label class="check" for={id}>
+      <input type="checkbox" id={id} checked={current === true} aria-describedby={describedBy} />
+      <span>{info.label}</span>
     </label>
   ) : kind === "mode" ? null : (
-    <label class="field-label" for={id}>{info.label}</label>
+    <label for={id}>{info.label}</label>
   )}
 
   {kind === "text" && (
@@ -110,9 +110,9 @@ const describedBy = hasExample ? `${id}-help ${id}-example ${id}-err` : `${id}-h
   {(kind === "duration" || kind === "duration-off") && (
     <div class="duration">
       {kind === "duration-off" && (
-        <label class="switch" for={`${id}-on`}>
-          <input type="checkbox" role="switch" id={`${id}-on`} data-role="on" checked={!off} />
-          <span class="switch-label">{S.watchOn}</span>
+        <label class="check" for={`${id}-on`}>
+          <input type="checkbox" id={`${id}-on`} data-role="on" checked={!off} />
+          <span>{S.watchOn}</span>
         </label>
       )}
       <div class="inline">
@@ -125,7 +125,7 @@ const describedBy = hasExample ? `${id}-help ${id}-example ${id}-err` : `${id}-h
   )}
 
   {hasExample && <p class="example" id={`${id}-example`} data-example>{S.example(exampleFileName(asText))}</p>}
-  <p class="help" id={`${id}-help`}>{info.help}{hints.length > 0 && <span class="hint"> {hints.join(". ")}.</span>}</p>
+  <p class="help" id={`${id}-help`}>{info.help}{hints.length > 0 && <span> {hints.join(". ")}.</span>}</p>
   {needsStart && !pending && <p class="note">{S.needsStart}</p>}
   {pending && <p class="note warn">{S.pending(appliedValue === undefined ? undefined : show(appliedValue))}</p>}
   <p class="field-error" id={`${id}-err`} role="alert"></p>
