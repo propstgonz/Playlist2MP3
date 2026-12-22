@@ -87,6 +87,22 @@ Playlist2MP3 reads playlists without any account, so it can only read **public**
 
 By default the page only opens on the same computer (`127.0.0.1`). To open it from your phone or another computer, turn on **Permitir el acceso desde la red** (`web.lan`) in **Ajustes** and run `start.cmd` or `./start.sh` again. Then open `http://<IP of the computer>:8006`.
 
+On a server without a screen, set it in `config/config.json` instead and run `./start.sh`:
+
+```json
+"web": { "enabled": true, "port": 8006, "lan": true }
+```
+
+`docker compose ps` must then show `0.0.0.0:8006`. The setting needs the start file because Docker decides which addresses the port is published on when the container is created.
+
+Without network access you can still reach a server's page with an SSH tunnel from your computer. Pick a free local port if 8006 is already taken there (for example by your own copy of Playlist2MP3):
+
+```sh
+ssh -N -L 8016:127.0.0.1:8006 user@server
+```
+
+Then open `http://127.0.0.1:8016`.
+
 - The page asks for a **password**. The first time, create it with a one-time code that is printed in the logs: run `docker compose logs` and look for the line "The web has no password yet. Create it with this one-time code". The password needs 8 to 256 characters.
 - The page uses plain **HTTP** inside your local network. Nothing is encrypted, so the password travels in the clear. Use it only on networks you trust, and never expose the port to the internet.
 - **Forgot the password:** delete the `"web"` section of `config/secrets.json` (it only holds the password hash) and run `docker compose restart`. A new one-time code is printed.
@@ -209,7 +225,7 @@ Durations are written like `30s`, `5m`, `6h`, `1d`.
 | What you see | What to do |
 |---|---|
 | The start file says Docker is not installed or does not respond | Install Docker Desktop, open it, wait until it says it is running, and run the start file again. |
-| The page does not open | Check that the container runs: `docker compose ps`. Use `http://127.0.0.1:8006` (or `localhost`), with the port you set. Without network access, other addresses are refused. If you turned the page off (`web.enabled`), set it back to `true` in `config/config.json` and run the start file. If the page is on but you changed `web.port` or `web.lan`, run the start file again. |
+| The page does not open | Check that the container runs: `docker compose ps`. Use `http://127.0.0.1:8006` (or `localhost`), with the port you set. Without network access, other addresses are refused: from another computer use `web.lan` or an SSH tunnel (see [Access from the local network](#access-from-the-local-network)). If you turned the page off (`web.enabled`), set it back to `true` in `config/config.json` and run the start file. If the page is on but you changed `web.port` or `web.lan`, run the start file again. |
 | The banner says the music folder is not found, or the log says it is not connected | Run `start.cmd` or `./start.sh` and choose the folder. Don't start it with `docker compose up` alone: the folder is connected by the file the start file generates. |
 | The port is already in use | Another program uses it. Change **Puerto** in **Ajustes** (or `web.port`), run the start file again, and open the page at the new port. |
 | `config.json` is invalid | A banner shows the error and the previous settings keep working. Fix the comma, quote or option it names (use `/` instead of `\` in paths) and save. If the page already knew a good version, saving from **Ajustes** or **Playlists** repairs the file. If it never read a good one (for example the file was already broken at start), saving is refused so you do not lose your playlists: fix the file by hand, or delete it and start again from `config.example.json`. |
