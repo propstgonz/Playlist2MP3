@@ -8,6 +8,7 @@ CLAUDE.md
 .claude
 .github
 docker-compose.dev.yml
+docker-compose.override.yml
 README.md
 config
 scripts

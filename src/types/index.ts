@@ -7,6 +7,13 @@ export interface PlaylistSettings {
   readonly url: string;
   readonly playlistId: string;
   readonly mode: SyncMode;
+  readonly enabled: boolean;
+}
+
+export interface WebSettings {
+  readonly enabled: boolean;
+  readonly port: number;
+  readonly lan: boolean;
 }
 
 export interface MatchingSettings {
@@ -23,6 +30,8 @@ export interface RandomSettings {
 }
 
 export interface AppConfig {
+  readonly musicDir: string | undefined;
+  readonly web: WebSettings;
   readonly syncIntervalMs: number;
   readonly watchIntervalMs: number | undefined;
   readonly concurrency: number;

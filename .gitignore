@@ -4,3 +4,7 @@ dist/
 .env
 *.log
 config/config.json
+config/secrets.json
+config/*.playlist2mp3-tmp
+docker-compose.override.yml
+config/secrets.json.corrupt-*

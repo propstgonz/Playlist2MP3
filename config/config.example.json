@@ -1,4 +1,12 @@
 {
+  "musicDir": "C:/Users/YourName/Music/Playlist",
+
+  "web": {
+    "enabled": true,
+    "port": 8006,
+    "lan": false
+  },
+
   "syncInterval": "24h",
   "watchInterval": "30s",
   "concurrency": 2,

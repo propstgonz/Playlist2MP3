@@ -14,7 +14,7 @@ import { makeConfig, makeTrack, withTempDir } from "./helpers.js";
 const HOUR = 3_600_000;
 
 function playlist(name: string): PlaylistSettings {
-  return { name, playlistId: name, url: `https://open.spotify.com/playlist/${name}`, mode: "mirror" };
+  return { name, playlistId: name, url: `https://open.spotify.com/playlist/${name}`, mode: "mirror", enabled: true };
 }
 
 function synced(name: string, revision: string | undefined): PlaylistSummary {

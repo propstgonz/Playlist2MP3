@@ -84,7 +84,7 @@ function fakeOps(failIds: readonly string[] = []): FakeOps {
 }
 
 function playlists(...entries: [string, string, SyncMode?][]): AppConfig["playlists"] {
-  return entries.map(([name, playlistId, mode]) => ({ name, playlistId, url: `https://open.spotify.com/playlist/${playlistId}`, mode: mode ?? "mirror" }));
+  return entries.map(([name, playlistId, mode]) => ({ name, playlistId, url: `https://open.spotify.com/playlist/${playlistId}`, mode: mode ?? "mirror", enabled: true }));
 }
 
 async function cycle(config: AppConfig, source: PlaylistSource, ops: PipelineOps, root: string) {
